@@ -7,6 +7,7 @@ import { useFocusTimer } from './focus-timer-context';
 import { useData } from '@/lib/store/data-context';
 import { Button } from '@/components/ui/button';
 import {
+  FOCUS_SOUND_PRESETS,
   STOPWATCH_CHIME_OPTIONS,
   STOPWATCH_MAX_CONTINUOUS_OPTIONS,
   formatSecondsHMS,
@@ -33,6 +34,7 @@ import {
   Bell,
   ShieldCheck,
   Hourglass,
+  Check,
 } from 'lucide-react';
 
 export const FloatingFocusTimer: React.FC = () => {
@@ -44,9 +46,11 @@ export const FloatingFocusTimer: React.FC = () => {
     status,
     focusMinutes,
     breakMinutes,
+    effectiveBreakMinutes,
     stopwatchChimeMinutes,
     pauseOnClose,
     pauseOnTabSwitch,
+    showTimerInTabTitle,
     maxContinuousMinutes,
     displaySeconds,
     elapsedSeconds,
@@ -59,6 +63,11 @@ export const FloatingFocusTimer: React.FC = () => {
     selectedArea,
     selectedTopicId,
     soundEnabled,
+    soundPreset,
+    autoStartBreak,
+    autoStartFocus,
+    isLongBreakActive,
+    dailyCyclesSummary,
     isFloatingExpanded,
     lastNotice,
     clearNotice,
@@ -66,11 +75,18 @@ export const FloatingFocusTimer: React.FC = () => {
     setPomodoroDurations,
     setStopwatchChimeMinutes,
     setPauseOnTabSwitch,
+    setShowTimerInTabTitle,
     setMaxContinuousMinutes,
     setSelectedArea,
     setSelectedTopicId,
     selectNurserySlot,
     toggleSound,
+    setSoundPreset,
+    testSound,
+    setAutoStartBreak,
+    setAutoStartFocus,
+    extendCurrentPhase,
+    completePomodoroEarly,
     setFloatingExpanded,
     start,
     pause,
@@ -180,6 +196,35 @@ export const FloatingFocusTimer: React.FC = () => {
             <span className="font-mono font-black text-sm tabular-nums text-foreground">
               {formatSecondsHMS(displaySeconds)}
             </span>
+            {mode === 'pomodoro' && (
+              <span className="flex items-center gap-0.5 pl-0.5" title={`Ciclos hoje: ${dailyCyclesSummary.completedCount}/${dailyCyclesSummary.dailyGoal}`}>
+                {dailyCyclesSummary.squares.slice(0, 6).map(sq => {
+                  const sqColor = sq.area
+                    ? getAreaStyle(sq.area, areas).primary
+                    : areaStyle.primary;
+                  return (
+                    <span
+                      key={sq.cycleNumber}
+                      className={`h-2.5 w-2.5 rounded-[3px] border ${
+                        sq.state === 'active' ? 'animate-pulse' : ''
+                      }`}
+                      style={
+                        sq.state === 'completed'
+                          ? { backgroundColor: sqColor, borderColor: sqColor }
+                          : sq.state === 'active'
+                          ? { backgroundColor: `${sqColor}40`, borderColor: sqColor }
+                          : { borderColor: 'rgba(148,163,184,0.4)' }
+                      }
+                    />
+                  );
+                })}
+                {dailyCyclesSummary.squares.length > 6 && (
+                  <span className="text-[9px] font-extrabold text-muted-foreground pl-0.5">
+                    +{dailyCyclesSummary.squares.length - 6}
+                  </span>
+                )}
+              </span>
+            )}
             <span className="hidden sm:inline text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
               {mode === 'stopwatch' ? 'Livre' : isBreak ? 'Pausa' : 'Foco'}
             </span>
@@ -240,7 +285,9 @@ export const FloatingFocusTimer: React.FC = () => {
             <p className="text-[10px] text-muted-foreground">
               {mode === 'pomodoro'
                 ? isBreak
-                  ? 'Intervalo de descanso'
+                  ? isLongBreakActive
+                    ? `Pausa Longa (${effectiveBreakMinutes} min)`
+                    : `Descanso (${effectiveBreakMinutes} min)`
                   : `Pomodoro ${focusMinutes}/${breakMinutes}`
                 : 'Cronômetro livre contínuo'}
             </p>
@@ -248,6 +295,16 @@ export const FloatingFocusTimer: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            onClick={testSound}
+            className="h-7 w-7 text-muted-foreground hover:text-primary"
+            title="Testar som de alerta"
+          >
+            <Bell className="h-3.5 w-3.5" />
+          </Button>
           <Button
             type="button"
             size="icon"
@@ -372,7 +429,7 @@ export const FloatingFocusTimer: React.FC = () => {
                   setCustomMinutesInput(e.target.value);
                   const val = parseInt(e.target.value, 10);
                   if (!isNaN(val) && val >= 5 && val <= 180) {
-                    setPomodoroDurations(val, val >= 45 ? 10 : 5);
+                    setPomodoroDurations(val, breakMinutes);
                   }
                 }}
                 onBlur={() => setCustomMinutesInput(String(focusMinutes))}
@@ -510,6 +567,91 @@ export const FloatingFocusTimer: React.FC = () => {
           </div>
         </div>
 
+        {/* Quadradinhos de Ciclos Diários + Controles Rápidos (Pomodoro) */}
+        {mode === 'pomodoro' && (
+          <div className="rounded-xl border border-border/60 bg-muted/20 px-2.5 py-2 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold text-foreground">
+                Ciclos hoje: {dailyCyclesSummary.completedCount}/{dailyCyclesSummary.dailyGoal}
+              </span>
+              <div className="flex items-center gap-1 flex-wrap justify-end">
+                {dailyCyclesSummary.squares.map(sq => {
+                  const sqColor = sq.area
+                    ? getAreaStyle(sq.area, areas).primary
+                    : areaStyle.primary;
+                  return (
+                    <span
+                      key={sq.cycleNumber}
+                      title={`Ciclo ${sq.cycleNumber}${sq.area ? ` • ${sq.area}` : ''}`}
+                      className={`h-4 w-4 rounded-[4px] border flex items-center justify-center text-[8px] font-black ${
+                        sq.state === 'active' ? 'animate-pulse' : ''
+                      }`}
+                      style={
+                        sq.state === 'completed'
+                          ? { backgroundColor: sqColor, borderColor: sqColor, color: '#fff' }
+                          : sq.state === 'active'
+                          ? { backgroundColor: `${sqColor}30`, borderColor: sqColor, color: sqColor }
+                          : { borderColor: 'rgba(148,163,184,0.45)', color: 'rgba(148,163,184,0.8)' }
+                      }
+                    >
+                      {sq.state === 'completed' ? (
+                        <Check className="h-2.5 w-2.5 stroke-[3]" />
+                      ) : (
+                        sq.cycleNumber
+                      )}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-1 pt-1 border-t border-border/40 text-[10px]">
+              <div className="flex items-center gap-1">
+                {FOCUS_SOUND_PRESETS.map(p => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setSoundPreset(p.id)}
+                    className={`px-1.5 py-0.5 rounded border font-bold ${
+                      soundPreset === p.id
+                        ? 'bg-primary/15 text-primary border-primary/40'
+                        : 'bg-background text-muted-foreground border-border/70'
+                    }`}
+                  >
+                    {p.shortLabel}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setAutoStartBreak(!autoStartBreak)}
+                  className={`px-1.5 py-0.5 rounded border font-bold ${
+                    autoStartBreak
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+                      : 'bg-background text-muted-foreground border-border/70'
+                  }`}
+                  title="Auto-iniciar Pausa"
+                >
+                  Auto-Pausa
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAutoStartFocus(!autoStartFocus)}
+                  className={`px-1.5 py-0.5 rounded border font-bold ${
+                    autoStartFocus
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+                      : 'bg-background text-muted-foreground border-border/70'
+                  }`}
+                  title="Auto-iniciar Próximo Foco"
+                >
+                  Auto-Foco
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Vínculo Opcional de Grande Área / Assunto */}
         <div className="grid grid-cols-1 gap-2">
           <select
@@ -583,6 +725,27 @@ export const FloatingFocusTimer: React.FC = () => {
               />
             </button>
           </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10.5px] font-semibold text-foreground">
+              Tempo no título da aba
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showTimerInTabTitle}
+              aria-label="Mostrar tempo no título da aba"
+              onClick={() => setShowTimerInTabTitle(!showTimerInTabTitle)}
+              className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                showTimerInTabTitle ? 'bg-emerald-600' : 'bg-muted-foreground/30'
+              }`}
+            >
+              <span
+                className={`inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform ${
+                  showTimerInTabTitle ? 'translate-x-3.5' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
+          </div>
           {pauseOnClose && (
             <div className="flex items-center gap-1.5 text-[9.5px] font-medium text-emerald-700 dark:text-emerald-400">
               <ShieldCheck className="h-3 w-3 shrink-0" />
@@ -592,7 +755,7 @@ export const FloatingFocusTimer: React.FC = () => {
         </div>
 
         {/* Botões de Controle */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {status === 'running' ? (
             <Button
               type="button"
@@ -611,7 +774,26 @@ export const FloatingFocusTimer: React.FC = () => {
               className="flex-1 h-9 text-xs font-bold gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white"
             >
               <Play className="h-3.5 w-3.5 fill-current" />
-              {status === 'paused' ? 'Retomar' : isBreak ? 'Iniciar Pausa' : 'Iniciar Foco'}
+              {status === 'paused'
+                ? isBreak
+                  ? 'Retomar Pausa'
+                  : 'Retomar'
+                : isBreak
+                ? 'Iniciar Pausa'
+                : 'Iniciar Foco'}
+            </Button>
+          )}
+
+          {mode === 'pomodoro' && status !== 'idle' && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => extendCurrentPhase(5)}
+              className="h-9 text-xs font-bold px-2.5"
+              title="Adicionar +5 min a este bloco"
+            >
+              +5m
             </Button>
           )}
 
@@ -637,6 +819,18 @@ export const FloatingFocusTimer: React.FC = () => {
               title="Finalizar cronômetro e salvar sessão na Floresta"
             >
               <Square className="h-3 w-3 fill-current" /> Salvar
+            </Button>
+          )}
+
+          {mode === 'pomodoro' && phase === 'focus' && (status !== 'idle' || elapsedSeconds > 0) && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => void completePomodoroEarly()}
+              className="h-9 text-xs font-bold gap-1 px-2.5"
+              title="Concluir e salvar o tempo feito sem galho seco"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" /> Concluir
             </Button>
           )}
 

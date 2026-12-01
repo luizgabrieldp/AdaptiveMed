@@ -18,10 +18,13 @@ import {
 import { sanitizeCsvCell } from '../src/lib/export/csv-generator';
 import { escapeICalText, generateICalendarFile } from '../src/lib/export/ical-generator';
 import {
+  buildDailyPomodoroCyclesSummary,
   calculateFocusOutcome,
   collectFinalErrorDrafts,
+  computeNextBreakDurationMinutes,
   createInitialQuickErrorState,
   evaluatePersistedTimerRecovery,
+  evaluatePomodoroAutoTransition,
   getLastStudiedMinutesForTopic,
   getTopicCurrentMomentLabel,
   getTreeGrowthStage,
@@ -956,6 +959,195 @@ test('evaluatePersistedTimerRecovery: fronteiras exatas, NaN em parâmetros opci
   assert.equal(corruptedRunning.reason, 'stale_heartbeat');
   assert.equal(corruptedRunning.recoveredAccumulatedSeconds, 180);
   assert.equal(corruptedRunning.pausedAtMs, tStart);
+});
+
+test('buildDailyPomodoroCyclesSummary: ordena sessões Pomodoro do dia, exclui secas/cronômetro/outras datas e expande bônus', () => {
+  const mkSession = (
+    id: string,
+    overrides: Partial<StudySession>
+  ): StudySession => ({
+    id,
+    user_id: 'u1',
+    area: 'Clínica Médica',
+    subject_name: 'Cardiologia',
+    mode: 'pomodoro',
+    status: 'completed',
+    duration_seconds: 1500,
+    planned_seconds: 1500,
+    trees_earned: 1,
+    session_date: '2026-11-30',
+    started_at: '2026-11-30T10:00:00Z',
+    ended_at: '2026-11-30T10:25:00Z',
+    created_at: '2026-11-30T10:25:00Z',
+    ...overrides,
+  });
+
+  const sessions: StudySession[] = [
+    // Outro dia -> ignorada
+    mkSession('s-yesterday', { session_date: '2026-11-29', area: 'Pediatria' }),
+    // Desistência (galho seco) -> ignorada
+    mkSession('s-withered', { status: 'withered', area: 'Cirurgia' }),
+    // Cronômetro livre -> ignorado
+    mkSession('s-stopwatch', { mode: 'stopwatch', area: 'Medicina Preventiva' }),
+    // 2ª cronológica hoje
+    mkSession('s-2', {
+      area: 'Cirurgia',
+      subject_name: 'Trauma',
+      started_at: '2026-11-30T11:00:00Z',
+    }),
+    // 1ª cronológica hoje
+    mkSession('s-1', {
+      area: 'Clínica Médica',
+      subject_name: 'IC',
+      started_at: '2026-11-30T09:00:00Z',
+    }),
+  ];
+
+  const summary = buildDailyPomodoroCyclesSummary({
+    sessions,
+    todayDate: '2026-11-30',
+    dailyGoal: 4,
+    isFocusActive: true,
+    activeArea: 'Pediatria',
+    activeSubjectName: 'Bronquiolite',
+    activeProgressRatio: 0.42,
+  });
+
+  assert.equal(summary.completedCount, 2);
+  assert.equal(summary.dailyGoal, 4);
+  assert.equal(summary.goalReached, false);
+  assert.equal(summary.currentCycleNumber, 3);
+  assert.equal(summary.squares.length, 4);
+  assert.equal(summary.squares[0].state, 'completed');
+  assert.equal(summary.squares[0].area, 'Clínica Médica');
+  assert.equal(summary.squares[1].state, 'completed');
+  assert.equal(summary.squares[1].area, 'Cirurgia');
+  assert.equal(summary.squares[2].state, 'active');
+  assert.equal(summary.squares[2].area, 'Pediatria');
+  assert.equal(summary.squares[2].progressRatio, 0.42);
+  assert.equal(summary.squares[3].state, 'empty');
+
+  // Expansão automática para ciclos bônus (4 concluídos + 1 ativo = 5 quadradinhos)
+  const bonusSessions: StudySession[] = [
+    ...sessions,
+    mkSession('s-3', { area: 'Pediatria', started_at: '2026-11-30T13:00:00Z' }),
+    mkSession('s-4', { area: 'Ginecologia e Obstetrícia', started_at: '2026-11-30T14:00:00Z' }),
+  ];
+  const bonusSummary = buildDailyPomodoroCyclesSummary({
+    sessions: bonusSessions,
+    todayDate: '2026-11-30',
+    dailyGoal: 4,
+    isFocusActive: true,
+    activeArea: 'Medicina Preventiva',
+    activeProgressRatio: 0.1,
+  });
+
+  assert.equal(bonusSummary.completedCount, 4);
+  assert.equal(bonusSummary.goalReached, true);
+  assert.equal(bonusSummary.squares.length, 5);
+  assert.equal(bonusSummary.squares[4].isBonus, true);
+  assert.equal(bonusSummary.squares[4].state, 'active');
+  assert.equal(bonusSummary.squares[4].cycleNumber, 5);
+});
+
+test('computeNextBreakDurationMinutes: pausa curta nos ciclos 1-3 e Pausa Longa no 4º e 8º ciclos', () => {
+  for (const before of [0, 1, 2, 4, 5, 6]) {
+    const res = computeNextBreakDurationMinutes({
+      completedFocusCountBeforeThis: before,
+      shortBreakMinutes: 5,
+      longBreakEnabled: true,
+      longBreakMinutes: 15,
+    });
+    assert.equal(res.isLongBreak, false);
+    assert.equal(res.breakMinutes, 5);
+  }
+
+  for (const before of [3, 7]) {
+    const res = computeNextBreakDurationMinutes({
+      completedFocusCountBeforeThis: before,
+      shortBreakMinutes: 5,
+      longBreakEnabled: true,
+      longBreakMinutes: 20,
+    });
+    assert.equal(res.isLongBreak, true);
+    assert.equal(res.breakMinutes, 20);
+    assert.equal(res.nextCompletedCount, before + 1);
+  }
+
+  const disabledLong = computeNextBreakDurationMinutes({
+    completedFocusCountBeforeThis: 3,
+    shortBreakMinutes: 7,
+    longBreakEnabled: false,
+    longBreakMinutes: 15,
+  });
+  assert.equal(disabledLong.isLongBreak, false);
+  assert.equal(disabledLong.breakMinutes, 7);
+});
+
+test('evaluatePomodoroAutoTransition: switches independentes e trava anti-esquecimento ao fechar bateria', () => {
+  // Tudo desligado -> pausa e espera clique humano
+  const manualFocus = evaluatePomodoroAutoTransition({
+    finishedPhase: 'focus',
+    autoStartBreak: false,
+    autoStartFocus: false,
+    autoFocusCyclesSinceInteraction: 0,
+    dailyCycleGoal: 4,
+  });
+  assert.deepEqual(manualFocus, {
+    nextPhase: 'break',
+    nextStatus: 'idle',
+    nextAutoFocusCycles: 0,
+    hitSafetyCap: false,
+  });
+
+  // Só Auto-Pausa ligado
+  const onlyAutoBreak = evaluatePomodoroAutoTransition({
+    finishedPhase: 'focus',
+    autoStartBreak: true,
+    autoStartFocus: false,
+    autoFocusCyclesSinceInteraction: 1,
+    dailyCycleGoal: 4,
+  });
+  assert.equal(onlyAutoBreak.nextPhase, 'break');
+  assert.equal(onlyAutoBreak.nextStatus, 'running');
+  assert.equal(onlyAutoBreak.hitSafetyCap, false);
+
+  // Só Auto-Foco ligado no fim da pausa
+  const onlyAutoFocus = evaluatePomodoroAutoTransition({
+    finishedPhase: 'break',
+    autoStartBreak: false,
+    autoStartFocus: true,
+    autoFocusCyclesSinceInteraction: 2,
+    dailyCycleGoal: 4,
+  });
+  assert.equal(onlyAutoFocus.nextPhase, 'focus');
+  assert.equal(onlyAutoFocus.nextStatus, 'running');
+  assert.equal(onlyAutoFocus.hitSafetyCap, false);
+
+  // Ambos ligados no 3º de 4 ciclos -> continua automático
+  const beforeCap = evaluatePomodoroAutoTransition({
+    finishedPhase: 'focus',
+    autoStartBreak: true,
+    autoStartFocus: true,
+    autoFocusCyclesSinceInteraction: 2,
+    dailyCycleGoal: 4,
+  });
+  assert.equal(beforeCap.nextStatus, 'running');
+  assert.equal(beforeCap.nextAutoFocusCycles, 3);
+  assert.equal(beforeCap.hitSafetyCap, false);
+
+  // Ambos ligados no 4º de 4 ciclos -> aciona trava de segurança!
+  const atCap = evaluatePomodoroAutoTransition({
+    finishedPhase: 'focus',
+    autoStartBreak: true,
+    autoStartFocus: true,
+    autoFocusCyclesSinceInteraction: 3,
+    dailyCycleGoal: 4,
+  });
+  assert.equal(atCap.nextPhase, 'break');
+  assert.equal(atCap.nextStatus, 'idle');
+  assert.equal(atCap.nextAutoFocusCycles, 0);
+  assert.equal(atCap.hitSafetyCap, true);
 });
 
 console.log(`\nTodos os ${passed} testes passaram com 100% de sucesso!`);

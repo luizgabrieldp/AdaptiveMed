@@ -11,6 +11,8 @@ import { useData } from '@/lib/store/data-context';
 import { useFocusTimer } from '@/components/focus/focus-timer-context';
 import {
   BOOST_CONFIG,
+  FOCUS_SOUND_PRESETS,
+  FOCUS_SOUND_VOLUME_OPTIONS,
   FULL_TREE_SECONDS,
   STAGE_BLOCK_SECONDS,
   STOPWATCH_CHIME_OPTIONS,
@@ -49,6 +51,12 @@ import {
   ArrowUpRight,
   ShieldCheck,
   Hourglass,
+  BellRing,
+  Check,
+  Plus,
+  Minus,
+  Repeat,
+  Coffee,
 } from 'lucide-react';
 
 type ForestPeriodFilter = 'today' | 'week' | 'month' | 'all';
@@ -81,9 +89,11 @@ export default function FocoFlorestaPage() {
     status,
     focusMinutes,
     breakMinutes,
+    effectiveBreakMinutes,
     stopwatchChimeMinutes,
     pauseOnClose,
     pauseOnTabSwitch,
+    showTimerInTabTitle,
     maxContinuousMinutes,
     displaySeconds,
     elapsedSeconds,
@@ -99,12 +109,23 @@ export default function FocoFlorestaPage() {
     activeSlotIndex,
     boostWallet,
     soundEnabled,
+    soundPreset,
+    soundVolume,
+    dailyCycleGoal,
+    longBreakEnabled,
+    longBreakMinutes,
+    isLongBreakActive,
+    autoStartBreak,
+    autoStartFocus,
+    dailyCyclesSummary,
+    notificationPermission,
     lastNotice,
     clearNotice,
     setMode,
     setPomodoroDurations,
     setStopwatchChimeMinutes,
     setPauseOnTabSwitch,
+    setShowTimerInTabTitle,
     setMaxContinuousMinutes,
     setSelectedArea,
     setSlotArea,
@@ -112,6 +133,16 @@ export default function FocoFlorestaPage() {
     selectNurserySlot,
     applyBoost,
     toggleSound,
+    setSoundPreset,
+    setSoundVolume,
+    testSound,
+    setDailyCycleGoal,
+    setLongBreakConfig,
+    setAutoStartBreak,
+    setAutoStartFocus,
+    extendCurrentPhase,
+    completePomodoroEarly,
+    requestBrowserNotificationPermission,
     start,
     pause,
     finishAndSave,
@@ -122,6 +153,7 @@ export default function FocoFlorestaPage() {
   const [periodFilter, setPeriodFilter] = useState<ForestPeriodFilter>('week');
   const [customFocusInput, setCustomFocusInput] = useState(String(focusMinutes));
   const [customBreakInput, setCustomBreakInput] = useState(String(breakMinutes));
+  const [customLongBreakInput, setCustomLongBreakInput] = useState(String(longBreakMinutes));
   const [clockNowMs, setClockNowMs] = useState<number>(0);
   const [todayStr, setTodayStr] = useState<string>(() => getTodayDateString());
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -130,6 +162,10 @@ export default function FocoFlorestaPage() {
     setCustomFocusInput(String(focusMinutes));
     setCustomBreakInput(String(breakMinutes));
   }, [focusMinutes, breakMinutes]);
+
+  useEffect(() => {
+    setCustomLongBreakInput(String(longBreakMinutes));
+  }, [longBreakMinutes]);
 
   // Atualiza relógio reativo (badge "Abelhas") e a data local na virada da meia-noite (sem Date.now() no SSR/render)
   useEffect(() => {
@@ -282,23 +318,48 @@ export default function FocoFlorestaPage() {
             </p>
           </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={toggleSound}
-            className="text-xs font-semibold gap-1.5 self-start md:self-auto"
-          >
-            {soundEnabled ? (
-              <>
-                <Volume2 className="h-4 w-4 text-emerald-500" /> Alerta Sonoro Ativo
-              </>
-            ) : (
-              <>
-                <VolumeX className="h-4 w-4 text-muted-foreground" /> Alerta Silenciado
-              </>
+          <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={toggleSound}
+              className="text-xs font-semibold gap-1.5"
+            >
+              {soundEnabled ? (
+                <>
+                  <Volume2 className="h-4 w-4 text-emerald-500" /> Alerta Sonoro Ativo
+                </>
+              ) : (
+                <>
+                  <VolumeX className="h-4 w-4 text-muted-foreground" /> Alerta Silenciado
+                </>
+              )}
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={testSound}
+              className="text-xs font-semibold gap-1.5"
+              title="Reproduzir som de alerta agora para testar o áudio"
+            >
+              <Bell className="h-3.5 w-3.5 text-primary" /> Testar som
+            </Button>
+
+            {notificationPermission === 'default' && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void requestBrowserNotificationPermission()}
+                className="text-xs font-semibold gap-1.5 border-blue-500/40 text-blue-600 dark:text-blue-400"
+              >
+                <BellRing className="h-3.5 w-3.5" /> Ativar aviso na tela
+              </Button>
             )}
-          </Button>
+          </div>
         </div>
 
         {/* Banner de feedback */}
@@ -588,7 +649,9 @@ export default function FocoFlorestaPage() {
                   />
                   <span>
                     {isBreak
-                      ? 'Descanso programado'
+                      ? isLongBreakActive
+                        ? `Pausa Longa merecida (${effectiveBreakMinutes} min)`
+                        : `Descanso programado (${effectiveBreakMinutes} min)`
                       : `Canteiro ${activeSlotIndex + 1} • ${getTreeStageLabel(treeStage)}`}
                   </span>
                 </div>
@@ -619,6 +682,271 @@ export default function FocoFlorestaPage() {
                         }`}
                   </p>
                 </div>
+              </div>
+
+              {/* Quadradinhos de Ciclos Diários (Pomodoro) */}
+              {mode === 'pomodoro' && (
+                <div className="p-3.5 rounded-2xl border border-border/70 bg-muted/25 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-extrabold text-foreground">
+                        Meta de Hoje: {dailyCyclesSummary.completedCount}/{dailyCycleGoal} ciclos
+                      </span>
+                      {dailyCyclesSummary.goalReached ? (
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35"
+                        >
+                          Meta batida!
+                        </Badge>
+                      ) : dailyCyclesSummary.currentCycleNumber ? (
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] font-bold bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/30"
+                        >
+                          Ciclo #{dailyCyclesSummary.currentCycleNumber} em andamento
+                        </Badge>
+                      ) : null}
+                    </div>
+
+                    <div className="flex items-center gap-1 text-[11px] font-bold text-muted-foreground">
+                      <span>Meta:</span>
+                      <button
+                        type="button"
+                        onClick={() => setDailyCycleGoal(dailyCycleGoal - 1)}
+                        disabled={dailyCycleGoal <= 1}
+                        className="h-6 w-6 rounded-md border border-border bg-background flex items-center justify-center hover:text-foreground disabled:opacity-40"
+                        aria-label="Diminuir meta diária de ciclos"
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+                      <span className="w-5 text-center font-mono text-foreground tabular-nums">
+                        {dailyCycleGoal}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setDailyCycleGoal(dailyCycleGoal + 1)}
+                        disabled={dailyCycleGoal >= 12}
+                        className="h-6 w-6 rounded-md border border-border bg-background flex items-center justify-center hover:text-foreground disabled:opacity-40"
+                        aria-label="Aumentar meta diária de ciclos"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {dailyCyclesSummary.squares.map(sq => {
+                      const sqColor = sq.area
+                        ? getAreaStyle(sq.area, areas).primary
+                        : activeAreaStyle.primary;
+                      if (sq.state === 'completed') {
+                        return (
+                          <div
+                            key={sq.cycleNumber}
+                            title={`Ciclo ${sq.cycleNumber}${sq.isBonus ? ' (Bônus)' : ''}: ${sq.area}${
+                              sq.subjectName ? ` • ${sq.subjectName}` : ''
+                            }${
+                              sq.durationSeconds
+                                ? ` (${formatDurationCompact(sq.durationSeconds)})`
+                                : ''
+                            }`}
+                            className="relative h-8 w-8 rounded-lg flex items-center justify-center text-white shadow-sm transition-transform hover:scale-105"
+                            style={{ backgroundColor: sqColor }}
+                          >
+                            <Check className="h-4 w-4 stroke-[3]" />
+                            {sq.isBonus && (
+                              <span className="absolute -top-1 -right-1 h-3.5 w-3.5 rounded-full bg-amber-500 text-[9px] font-black text-white flex items-center justify-center shadow">
+                                +
+                              </span>
+                            )}
+                          </div>
+                        );
+                      }
+
+                      if (sq.state === 'active') {
+                        const pct = Math.round((sq.progressRatio || 0) * 100);
+                        return (
+                          <div
+                            key={sq.cycleNumber}
+                            title={`Ciclo #${sq.cycleNumber} em andamento (${pct}%): ${sq.area}`}
+                            className="relative h-8 w-8 rounded-lg border-2 overflow-hidden flex items-center justify-center bg-background animate-pulse shadow-sm"
+                            style={{ borderColor: sqColor }}
+                          >
+                            <div
+                              className="absolute bottom-0 left-0 right-0 opacity-35 transition-all duration-300"
+                              style={{ height: `${Math.max(12, pct)}%`, backgroundColor: sqColor }}
+                            />
+                            <span
+                              className="relative text-[11px] font-black tabular-nums"
+                              style={{ color: sqColor }}
+                            >
+                              {sq.cycleNumber}
+                            </span>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div
+                          key={sq.cycleNumber}
+                          title={`Ciclo ${sq.cycleNumber} pendente`}
+                          className="h-8 w-8 rounded-lg border border-border/80 bg-muted/50 flex items-center justify-center text-[11px] font-bold text-muted-foreground/70"
+                        >
+                          {sq.cycleNumber}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Som, Fluxo Automático e Pausa Longa */}
+              <div className="p-3 rounded-xl border border-border/60 bg-muted/25 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-foreground flex items-center gap-1.5">
+                    <Volume2 className="h-3.5 w-3.5 text-primary" />
+                    Timbre & Volume
+                  </span>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {FOCUS_SOUND_PRESETS.map(p => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setSoundPreset(p.id)}
+                        className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold border transition-all ${
+                          soundPreset === p.id
+                            ? 'bg-primary/15 text-primary border-primary/40'
+                            : 'bg-background text-muted-foreground border-border hover:text-foreground'
+                        }`}
+                      >
+                        {p.shortLabel}
+                      </button>
+                    ))}
+                    <span className="text-muted-foreground/40 px-0.5">|</span>
+                    {FOCUS_SOUND_VOLUME_OPTIONS.map(vol => {
+                      const isSel = Math.abs(soundVolume - vol) < 0.12;
+                      return (
+                        <button
+                          key={vol}
+                          type="button"
+                          onClick={() => setSoundVolume(vol)}
+                          className={`px-1.5 py-0.5 rounded-md text-[10.5px] font-bold border transition-all ${
+                            isSel
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+                              : 'bg-background text-muted-foreground border-border hover:text-foreground'
+                          }`}
+                        >
+                          {Math.round(vol * 100)}%
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {mode === 'pomodoro' && (
+                  <div className="pt-2 border-t border-border/50 space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                        <Repeat className="h-3.5 w-3.5 text-sky-500" />
+                        Auto-iniciar Pausa ao fim do foco
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={autoStartBreak}
+                        aria-label="Auto-iniciar Pausa"
+                        onClick={() => setAutoStartBreak(!autoStartBreak)}
+                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                          autoStartBreak ? 'bg-emerald-600' : 'bg-muted-foreground/30'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                            autoStartBreak ? 'translate-x-[18px]' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                        <Play className="h-3.5 w-3.5 text-emerald-500" />
+                        Auto-iniciar Próximo Foco após pausa
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={autoStartFocus}
+                        aria-label="Auto-iniciar Próximo Foco"
+                        onClick={() => setAutoStartFocus(!autoStartFocus)}
+                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                          autoStartFocus ? 'bg-emerald-600' : 'bg-muted-foreground/30'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                            autoStartFocus ? 'translate-x-[18px]' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    {autoStartBreak && autoStartFocus && (
+                      <p className="text-[10.5px] text-emerald-700 dark:text-emerald-400 font-medium">
+                        Trava anti-esquecimento ativa: pausa ao fechar {Math.max(2, dailyCycleGoal)} ciclos seguidos sem clique.
+                      </p>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/40">
+                      <div className="flex items-center gap-1.5">
+                        <Coffee className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                        <span className="text-xs font-bold text-foreground">
+                          Pausa Longa a cada 4 ciclos
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {longBreakEnabled && (
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="number"
+                              min={5}
+                              max={60}
+                              value={customLongBreakInput}
+                              onChange={e => {
+                                setCustomLongBreakInput(e.target.value);
+                                const v = parseInt(e.target.value, 10);
+                                if (!isNaN(v) && v >= 5 && v <= 60) {
+                                  setLongBreakConfig(true, v);
+                                }
+                              }}
+                              onBlur={() => setCustomLongBreakInput(String(longBreakMinutes))}
+                              className="w-12 h-6 rounded-md border border-border bg-background px-1.5 text-center font-mono text-[11px] font-bold text-foreground"
+                              aria-label="Minutos da pausa longa"
+                            />
+                            <span className="text-[10.5px] text-muted-foreground">min</span>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={longBreakEnabled}
+                          aria-label="Ativar Pausa Longa"
+                          onClick={() => setLongBreakConfig(!longBreakEnabled)}
+                          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                            longBreakEnabled ? 'bg-emerald-600' : 'bg-muted-foreground/30'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                              longBreakEnabled ? 'translate-x-[18px]' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Seleção de Grande Área e Assunto */}
@@ -702,6 +1030,31 @@ export default function FocoFlorestaPage() {
                   </button>
                 </div>
 
+                <div className="flex items-center justify-between gap-3 pt-1.5 border-t border-border/50">
+                  <div>
+                    <p className="text-xs font-bold text-foreground">Mostrar tempo no título da aba</p>
+                    <p className="text-[10.5px] text-muted-foreground">
+                      Exibe o relógio e alerta na guia do navegador enquanto você estuda.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={showTimerInTabTitle}
+                    aria-label="Mostrar tempo no título da aba"
+                    onClick={() => setShowTimerInTabTitle(!showTimerInTabTitle)}
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                      showTimerInTabTitle ? 'bg-emerald-600' : 'bg-muted-foreground/30'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                        showTimerInTabTitle ? 'translate-x-[18px]' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+
                 {pauseOnClose && (
                   <div className="flex items-center gap-1.5 pt-1.5 border-t border-border/50 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
                     <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
@@ -730,7 +1083,26 @@ export default function FocoFlorestaPage() {
                     className="flex-1 h-11 text-sm font-extrabold gap-2 bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-500/20"
                   >
                     <Play className="h-4 w-4 fill-current" />
-                    {status === 'paused' ? 'Retomar Foco' : isBreak ? 'Iniciar Pausa' : 'Plantar & Iniciar'}
+                    {status === 'paused'
+                      ? isBreak
+                        ? 'Retomar Pausa'
+                        : 'Retomar Foco'
+                      : isBreak
+                      ? 'Iniciar Pausa'
+                      : 'Plantar & Iniciar'}
+                  </Button>
+                )}
+
+                {mode === 'pomodoro' && status !== 'idle' && (
+                  <Button
+                    type="button"
+                    size="lg"
+                    variant="outline"
+                    onClick={() => extendCurrentPhase(5)}
+                    className="h-11 text-xs font-bold gap-1 px-3"
+                    title="Estender este bloco em +5 minutos sem alterar sua configuração padrão"
+                  >
+                    +5 min
                   </Button>
                 )}
 
@@ -754,6 +1126,18 @@ export default function FocoFlorestaPage() {
                     className="h-11 text-xs font-extrabold gap-1.5 px-4"
                   >
                     <Square className="h-3.5 w-3.5 fill-current" /> Finalizar & Salvar
+                  </Button>
+                )}
+
+                {mode === 'pomodoro' && phase === 'focus' && (status !== 'idle' || elapsedSeconds > 0) && (
+                  <Button
+                    type="button"
+                    size="lg"
+                    onClick={() => void completePomodoroEarly()}
+                    className="h-11 text-xs font-extrabold gap-1.5 px-3.5"
+                    title="Concluir e salvar o tempo estudado até agora como ciclo completo (sem galho seco)"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Concluir & Salvar
                   </Button>
                 )}
 
