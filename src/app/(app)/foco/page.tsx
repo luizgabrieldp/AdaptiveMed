@@ -57,6 +57,9 @@ import {
   Minus,
   Repeat,
   Coffee,
+  Settings2,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 type ForestPeriodFilter = 'today' | 'week' | 'month' | 'all';
@@ -157,6 +160,7 @@ export default function FocoFlorestaPage() {
   const [clockNowMs, setClockNowMs] = useState<number>(0);
   const [todayStr, setTodayStr] = useState<string>(() => getTodayDateString());
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   useEffect(() => {
     setCustomFocusInput(String(focusMinutes));
@@ -318,48 +322,23 @@ export default function FocoFlorestaPage() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={toggleSound}
-              className="text-xs font-semibold gap-1.5"
-            >
-              {soundEnabled ? (
-                <>
-                  <Volume2 className="h-4 w-4 text-emerald-500" /> Alerta Sonoro Ativo
-                </>
-              ) : (
-                <>
-                  <VolumeX className="h-4 w-4 text-muted-foreground" /> Alerta Silenciado
-                </>
-              )}
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={testSound}
-              className="text-xs font-semibold gap-1.5"
-              title="Reproduzir som de alerta agora para testar o áudio"
-            >
-              <Bell className="h-3.5 w-3.5 text-primary" /> Testar som
-            </Button>
-
-            {notificationPermission === 'default' && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void requestBrowserNotificationPermission()}
-                className="text-xs font-semibold gap-1.5 border-blue-500/40 text-blue-600 dark:text-blue-400"
-              >
-                <BellRing className="h-3.5 w-3.5" /> Ativar aviso na tela
-              </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={toggleSound}
+            className="text-xs font-semibold gap-1.5 self-start md:self-auto"
+          >
+            {soundEnabled ? (
+              <>
+                <Volume2 className="h-4 w-4 text-emerald-500" /> Alerta Sonoro Ativo
+              </>
+            ) : (
+              <>
+                <VolumeX className="h-4 w-4 text-muted-foreground" /> Alerta Silenciado
+              </>
             )}
-          </div>
+          </Button>
         </div>
 
         {/* Banner de feedback */}
@@ -490,8 +469,8 @@ export default function FocoFlorestaPage() {
               </CardDescription>
             </CardHeader>
 
-            <CardContent className="p-5 space-y-5">
-              {/* Modo */}
+            <CardContent className="p-5 space-y-4">
+              {/* 1. Modo */}
               <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-muted/60 border border-border/60">
                 <button
                   type="button"
@@ -519,128 +498,7 @@ export default function FocoFlorestaPage() {
                 </button>
               </div>
 
-              {/* Presets do Pomodoro */}
-              {mode === 'pomodoro' && status === 'idle' && phase === 'focus' && (
-                <div className="space-y-2.5">
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => applyCustomDurations('25', '5')}
-                      className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all ${
-                        focusMinutes === 25 && breakMinutes === 5
-                          ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/40'
-                          : 'bg-muted/30 text-muted-foreground border-border hover:text-foreground'
-                      }`}
-                    >
-                      25 min / 5 min (Clássico)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyCustomDurations('50', '10')}
-                      className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all ${
-                        focusMinutes === 50 && breakMinutes === 10
-                          ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/40'
-                          : 'bg-muted/30 text-muted-foreground border-border hover:text-foreground'
-                      }`}
-                    >
-                      50 min / 10 min (Bloco)
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted/30 p-2.5 rounded-xl border border-border/60">
-                    <span className="font-semibold shrink-0">Personalizado:</span>
-                    <input
-                      type="number"
-                      min={5}
-                      max={180}
-                      value={customFocusInput}
-                      onChange={e => applyCustomDurations(e.target.value, customBreakInput)}
-                      onBlur={() => setCustomFocusInput(String(focusMinutes))}
-                      className="w-14 h-7 rounded-lg border border-border bg-background px-2 text-center font-mono font-bold text-foreground"
-                      aria-label="Minutos de foco"
-                    />
-                    <span>min foco •</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={60}
-                      value={customBreakInput}
-                      onChange={e => applyCustomDurations(customFocusInput, e.target.value)}
-                      onBlur={() => setCustomBreakInput(String(breakMinutes))}
-                      className="w-12 h-7 rounded-lg border border-border bg-background px-2 text-center font-mono font-bold text-foreground"
-                      aria-label="Minutos de pausa"
-                    />
-                    <span>min pausa</span>
-                  </div>
-                </div>
-              )}
-
-              {/* Sinal Sonoro Periódico e Auto-pausa Contínua para Cronômetro Livre */}
-              {mode === 'stopwatch' && (
-                <div className="space-y-2.5">
-                  <div className="p-3 rounded-xl bg-muted/30 border border-border/60 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                        <Bell className="h-3.5 w-3.5 text-primary" />
-                        Aviso sonoro periódico (sem pausar)
-                      </span>
-                      <span className="text-[11px] font-semibold text-muted-foreground">
-                        {stopwatchChimeMinutes === 0
-                          ? 'Desativado'
-                          : `Toca a cada ${stopwatchChimeMinutes} min`}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-5 gap-1.5">
-                      {STOPWATCH_CHIME_OPTIONS.map(mins => (
-                        <button
-                          key={mins}
-                          type="button"
-                          onClick={() => setStopwatchChimeMinutes(mins)}
-                          className={`py-1.5 rounded-lg border text-xs font-bold transition-all ${
-                            stopwatchChimeMinutes === mins
-                              ? 'bg-primary/15 text-primary border-primary/40 shadow-sm'
-                              : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                          }`}
-                        >
-                          {mins === 0 ? 'Off' : `${mins}m`}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="p-3 rounded-xl bg-muted/30 border border-border/60 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                        <Hourglass className="h-3.5 w-3.5 text-primary" />
-                        Auto-pausa contínua
-                      </span>
-                      <span className="text-[11px] font-semibold text-muted-foreground">
-                        {maxContinuousMinutes === 0
-                          ? 'Sem limite'
-                          : `Pausa após ${maxContinuousMinutes / 60}h seguidas`}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {STOPWATCH_MAX_CONTINUOUS_OPTIONS.map(mins => (
-                        <button
-                          key={mins}
-                          type="button"
-                          onClick={() => setMaxContinuousMinutes(mins)}
-                          className={`py-1.5 rounded-lg border text-xs font-bold transition-all ${
-                            maxContinuousMinutes === mins
-                              ? 'bg-primary/15 text-primary border-primary/40 shadow-sm'
-                              : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                          }`}
-                        >
-                          {mins === 0 ? 'Off' : `${mins / 60}h`}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Display Central do Relógio */}
+              {/* 2. Display Central do Relógio */}
               <div className="p-5 rounded-2xl border border-border bg-gradient-to-b from-muted/40 to-card text-center space-y-3">
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-card border border-border text-[11px] font-bold">
                   <Sprout
@@ -684,387 +542,8 @@ export default function FocoFlorestaPage() {
                 </div>
               </div>
 
-              {/* Quadradinhos de Ciclos Diários (Pomodoro) */}
-              {mode === 'pomodoro' && (
-                <div className="p-3.5 rounded-2xl border border-border/70 bg-muted/25 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-extrabold text-foreground">
-                        Meta de Hoje: {dailyCyclesSummary.completedCount}/{dailyCycleGoal} ciclos
-                      </span>
-                      {dailyCyclesSummary.goalReached ? (
-                        <Badge
-                          variant="outline"
-                          className="text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35"
-                        >
-                          Meta batida!
-                        </Badge>
-                      ) : dailyCyclesSummary.currentCycleNumber ? (
-                        <Badge
-                          variant="outline"
-                          className="text-[10px] font-bold bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/30"
-                        >
-                          Ciclo #{dailyCyclesSummary.currentCycleNumber} em andamento
-                        </Badge>
-                      ) : null}
-                    </div>
-
-                    <div className="flex items-center gap-1 text-[11px] font-bold text-muted-foreground">
-                      <span>Meta:</span>
-                      <button
-                        type="button"
-                        onClick={() => setDailyCycleGoal(dailyCycleGoal - 1)}
-                        disabled={dailyCycleGoal <= 1}
-                        className="h-6 w-6 rounded-md border border-border bg-background flex items-center justify-center hover:text-foreground disabled:opacity-40"
-                        aria-label="Diminuir meta diária de ciclos"
-                      >
-                        <Minus className="h-3 w-3" />
-                      </button>
-                      <span className="w-5 text-center font-mono text-foreground tabular-nums">
-                        {dailyCycleGoal}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setDailyCycleGoal(dailyCycleGoal + 1)}
-                        disabled={dailyCycleGoal >= 12}
-                        className="h-6 w-6 rounded-md border border-border bg-background flex items-center justify-center hover:text-foreground disabled:opacity-40"
-                        aria-label="Aumentar meta diária de ciclos"
-                      >
-                        <Plus className="h-3 w-3" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {dailyCyclesSummary.squares.map(sq => {
-                      const sqColor = sq.area
-                        ? getAreaStyle(sq.area, areas).primary
-                        : activeAreaStyle.primary;
-                      if (sq.state === 'completed') {
-                        return (
-                          <div
-                            key={sq.cycleNumber}
-                            title={`Ciclo ${sq.cycleNumber}${sq.isBonus ? ' (Bônus)' : ''}: ${sq.area}${
-                              sq.subjectName ? ` • ${sq.subjectName}` : ''
-                            }${
-                              sq.durationSeconds
-                                ? ` (${formatDurationCompact(sq.durationSeconds)})`
-                                : ''
-                            }`}
-                            className="relative h-8 w-8 rounded-lg flex items-center justify-center text-white shadow-sm transition-transform hover:scale-105"
-                            style={{ backgroundColor: sqColor }}
-                          >
-                            <Check className="h-4 w-4 stroke-[3]" />
-                            {sq.isBonus && (
-                              <span className="absolute -top-1 -right-1 h-3.5 w-3.5 rounded-full bg-amber-500 text-[9px] font-black text-white flex items-center justify-center shadow">
-                                +
-                              </span>
-                            )}
-                          </div>
-                        );
-                      }
-
-                      if (sq.state === 'active') {
-                        const pct = Math.round((sq.progressRatio || 0) * 100);
-                        return (
-                          <div
-                            key={sq.cycleNumber}
-                            title={`Ciclo #${sq.cycleNumber} em andamento (${pct}%): ${sq.area}`}
-                            className="relative h-8 w-8 rounded-lg border-2 overflow-hidden flex items-center justify-center bg-background animate-pulse shadow-sm"
-                            style={{ borderColor: sqColor }}
-                          >
-                            <div
-                              className="absolute bottom-0 left-0 right-0 opacity-35 transition-all duration-300"
-                              style={{ height: `${Math.max(12, pct)}%`, backgroundColor: sqColor }}
-                            />
-                            <span
-                              className="relative text-[11px] font-black tabular-nums"
-                              style={{ color: sqColor }}
-                            >
-                              {sq.cycleNumber}
-                            </span>
-                          </div>
-                        );
-                      }
-
-                      return (
-                        <div
-                          key={sq.cycleNumber}
-                          title={`Ciclo ${sq.cycleNumber} pendente`}
-                          className="h-8 w-8 rounded-lg border border-border/80 bg-muted/50 flex items-center justify-center text-[11px] font-bold text-muted-foreground/70"
-                        >
-                          {sq.cycleNumber}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Som, Fluxo Automático e Pausa Longa */}
-              <div className="p-3 rounded-xl border border-border/60 bg-muted/25 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-foreground flex items-center gap-1.5">
-                    <Volume2 className="h-3.5 w-3.5 text-primary" />
-                    Timbre & Volume
-                  </span>
-                  <div className="flex items-center gap-1 flex-wrap">
-                    {FOCUS_SOUND_PRESETS.map(p => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => setSoundPreset(p.id)}
-                        className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold border transition-all ${
-                          soundPreset === p.id
-                            ? 'bg-primary/15 text-primary border-primary/40'
-                            : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                        }`}
-                      >
-                        {p.shortLabel}
-                      </button>
-                    ))}
-                    <span className="text-muted-foreground/40 px-0.5">|</span>
-                    {FOCUS_SOUND_VOLUME_OPTIONS.map(vol => {
-                      const isSel = Math.abs(soundVolume - vol) < 0.12;
-                      return (
-                        <button
-                          key={vol}
-                          type="button"
-                          onClick={() => setSoundVolume(vol)}
-                          className={`px-1.5 py-0.5 rounded-md text-[10.5px] font-bold border transition-all ${
-                            isSel
-                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
-                              : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                          }`}
-                        >
-                          {Math.round(vol * 100)}%
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {mode === 'pomodoro' && (
-                  <div className="pt-2 border-t border-border/50 space-y-2">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                        <Repeat className="h-3.5 w-3.5 text-sky-500" />
-                        Auto-iniciar Pausa ao fim do foco
-                      </span>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={autoStartBreak}
-                        aria-label="Auto-iniciar Pausa"
-                        onClick={() => setAutoStartBreak(!autoStartBreak)}
-                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                          autoStartBreak ? 'bg-emerald-600' : 'bg-muted-foreground/30'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                            autoStartBreak ? 'translate-x-[18px]' : 'translate-x-1'
-                          }`}
-                        />
-                      </button>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                        <Play className="h-3.5 w-3.5 text-emerald-500" />
-                        Auto-iniciar Próximo Foco após pausa
-                      </span>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={autoStartFocus}
-                        aria-label="Auto-iniciar Próximo Foco"
-                        onClick={() => setAutoStartFocus(!autoStartFocus)}
-                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                          autoStartFocus ? 'bg-emerald-600' : 'bg-muted-foreground/30'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                            autoStartFocus ? 'translate-x-[18px]' : 'translate-x-1'
-                          }`}
-                        />
-                      </button>
-                    </div>
-
-                    {autoStartBreak && autoStartFocus && (
-                      <p className="text-[10.5px] text-emerald-700 dark:text-emerald-400 font-medium">
-                        Trava anti-esquecimento ativa: pausa ao fechar {Math.max(2, dailyCycleGoal)} ciclos seguidos sem clique.
-                      </p>
-                    )}
-
-                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/40">
-                      <div className="flex items-center gap-1.5">
-                        <Coffee className="h-3.5 w-3.5 text-amber-500 shrink-0" />
-                        <span className="text-xs font-bold text-foreground">
-                          Pausa Longa a cada 4 ciclos
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {longBreakEnabled && (
-                          <div className="flex items-center gap-1">
-                            <input
-                              type="number"
-                              min={5}
-                              max={60}
-                              value={customLongBreakInput}
-                              onChange={e => {
-                                setCustomLongBreakInput(e.target.value);
-                                const v = parseInt(e.target.value, 10);
-                                if (!isNaN(v) && v >= 5 && v <= 60) {
-                                  setLongBreakConfig(true, v);
-                                }
-                              }}
-                              onBlur={() => setCustomLongBreakInput(String(longBreakMinutes))}
-                              className="w-12 h-6 rounded-md border border-border bg-background px-1.5 text-center font-mono text-[11px] font-bold text-foreground"
-                              aria-label="Minutos da pausa longa"
-                            />
-                            <span className="text-[10.5px] text-muted-foreground">min</span>
-                          </div>
-                        )}
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={longBreakEnabled}
-                          aria-label="Ativar Pausa Longa"
-                          onClick={() => setLongBreakConfig(!longBreakEnabled)}
-                          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                            longBreakEnabled ? 'bg-emerald-600' : 'bg-muted-foreground/30'
-                          }`}
-                        >
-                          <span
-                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                              longBreakEnabled ? 'translate-x-[18px]' : 'translate-x-1'
-                            }`}
-                          />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Seleção de Grande Área e Assunto */}
-              <div className="space-y-2.5">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
-                    Grande Área Estudada (define a cor da árvore)
-                  </label>
-                  <select
-                    value={selectedArea}
-                    disabled={status !== 'idle'}
-                    onChange={e => setSelectedArea(e.target.value)}
-                    title={
-                      status !== 'idle'
-                        ? 'Finalize ou cancele a sessão ativa antes de alterar a Grande Área'
-                        : undefined
-                    }
-                    className="w-full h-9 rounded-xl border border-border bg-background px-3 text-xs font-semibold text-foreground disabled:opacity-60 disabled:cursor-not-allowed"
-                  >
-                    {areas.map(a => (
-                      <option key={a.id} value={a.name}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
-                      Assunto Relacionado (opcional)
-                    </label>
-                    {selectedTopic && selectedTopicMoment && (
-                      <Badge
-                        variant="outline"
-                        className="text-[10px] font-extrabold bg-primary/15 text-primary border-primary/30"
-                      >
-                        Momento atual: {selectedTopicMoment}
-                      </Badge>
-                    )}
-                  </div>
-                  <select
-                    value={selectedTopicId || ''}
-                    onChange={e => setSelectedTopicId(e.target.value || null)}
-                    className="w-full h-9 rounded-xl border border-border bg-background px-3 text-xs text-foreground"
-                  >
-                    <option value="">Estudo geral da área (sem assunto fixo)</option>
-                    {filteredTopics.map(t => (
-                      <option key={t.id} value={t.id}>
-                        {t.subject_name} ({topicMomentById.get(t.id) || 'R0'})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Proteção de Foco (Auto-Pausa) */}
-              <div className="p-3 rounded-xl border border-border/60 bg-muted/25 space-y-2">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-bold text-foreground">Pausar ao sair da aba</p>
-                    <p className="text-[10.5px] text-muted-foreground">
-                      Desligado por padrão para você estudar em PDFs e bancos de questões.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={pauseOnTabSwitch}
-                    aria-label="Pausar ao sair da aba"
-                    onClick={() => setPauseOnTabSwitch(!pauseOnTabSwitch)}
-                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                      pauseOnTabSwitch ? 'bg-emerald-600' : 'bg-muted-foreground/30'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                        pauseOnTabSwitch ? 'translate-x-[18px]' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                <div className="flex items-center justify-between gap-3 pt-1.5 border-t border-border/50">
-                  <div>
-                    <p className="text-xs font-bold text-foreground">Mostrar tempo no título da aba</p>
-                    <p className="text-[10.5px] text-muted-foreground">
-                      Exibe o relógio e alerta na guia do navegador enquanto você estuda.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={showTimerInTabTitle}
-                    aria-label="Mostrar tempo no título da aba"
-                    onClick={() => setShowTimerInTabTitle(!showTimerInTabTitle)}
-                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                      showTimerInTabTitle ? 'bg-emerald-600' : 'bg-muted-foreground/30'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                        showTimerInTabTitle ? 'translate-x-[18px]' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                {pauseOnClose && (
-                  <div className="flex items-center gap-1.5 pt-1.5 border-t border-border/50 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                    <span>Auto-pausa ativa ao fechar navegador ou hibernar PC</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Ações Principais */}
-              <div className="flex flex-wrap items-center gap-2 pt-1">
+              {/* 3. Ações Principais (logo abaixo do tempo!) */}
+              <div className="flex flex-wrap items-center gap-2">
                 {status === 'running' ? (
                   <Button
                     type="button"
@@ -1151,6 +630,586 @@ export default function FocoFlorestaPage() {
                   >
                     Desistir
                   </Button>
+                )}
+              </div>
+
+              {/* 4. Quadradinhos de Ciclos Diários (Pomodoro - visualização enxuta) */}
+              {mode === 'pomodoro' && (
+                <div className="p-3.5 rounded-2xl border border-border/70 bg-muted/25 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-extrabold text-foreground">
+                      Meta de Hoje: {dailyCyclesSummary.completedCount}/{dailyCycleGoal} ciclos
+                    </span>
+                    {dailyCyclesSummary.goalReached ? (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35"
+                      >
+                        Meta batida!
+                      </Badge>
+                    ) : dailyCyclesSummary.currentCycleNumber ? (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] font-bold bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/30"
+                      >
+                        Ciclo #{dailyCyclesSummary.currentCycleNumber} em andamento
+                      </Badge>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {dailyCyclesSummary.squares.map(sq => {
+                      const sqColor = sq.area
+                        ? getAreaStyle(sq.area, areas).primary
+                        : activeAreaStyle.primary;
+                      if (sq.state === 'completed') {
+                        return (
+                          <div
+                            key={sq.cycleNumber}
+                            title={`Ciclo ${sq.cycleNumber}${sq.isBonus ? ' (Bônus)' : ''}: ${sq.area}${
+                              sq.subjectName ? ` • ${sq.subjectName}` : ''
+                            }${
+                              sq.durationSeconds
+                                ? ` (${formatDurationCompact(sq.durationSeconds)})`
+                                : ''
+                            }`}
+                            className="relative h-8 w-8 rounded-lg flex items-center justify-center text-white shadow-sm transition-transform hover:scale-105"
+                            style={{ backgroundColor: sqColor }}
+                          >
+                            <Check className="h-4 w-4 stroke-[3]" />
+                            {sq.isBonus && (
+                              <span className="absolute -top-1 -right-1 h-3.5 w-3.5 rounded-full bg-amber-500 text-[9px] font-black text-white flex items-center justify-center shadow">
+                                +
+                              </span>
+                            )}
+                          </div>
+                        );
+                      }
+
+                      if (sq.state === 'active') {
+                        const pct = Math.round((sq.progressRatio || 0) * 100);
+                        return (
+                          <div
+                            key={sq.cycleNumber}
+                            title={`Ciclo #${sq.cycleNumber} em andamento (${pct}%): ${sq.area}`}
+                            className="relative h-8 w-8 rounded-lg border-2 overflow-hidden flex items-center justify-center bg-background animate-pulse shadow-sm"
+                            style={{ borderColor: sqColor }}
+                          >
+                            <div
+                              className="absolute bottom-0 left-0 right-0 opacity-35 transition-all duration-300"
+                              style={{ height: `${Math.max(12, pct)}%`, backgroundColor: sqColor }}
+                            />
+                            <span
+                              className="relative text-[11px] font-black tabular-nums"
+                              style={{ color: sqColor }}
+                            >
+                              {sq.cycleNumber}
+                            </span>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div
+                          key={sq.cycleNumber}
+                          title={`Ciclo ${sq.cycleNumber} pendente`}
+                          className="h-8 w-8 rounded-lg border border-border/80 bg-muted/50 flex items-center justify-center text-[11px] font-bold text-muted-foreground/70"
+                        >
+                          {sq.cycleNumber}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* 5. Seleção de Grande Área e Assunto */}
+              <div className="space-y-2.5">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                    Grande Área Estudada (define a cor da árvore)
+                  </label>
+                  <select
+                    value={selectedArea}
+                    disabled={status !== 'idle'}
+                    onChange={e => setSelectedArea(e.target.value)}
+                    title={
+                      status !== 'idle'
+                        ? 'Finalize ou cancele a sessão ativa antes de alterar a Grande Área'
+                        : undefined
+                    }
+                    className="w-full h-9 rounded-xl border border-border bg-background px-3 text-xs font-semibold text-foreground disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {areas.map(a => (
+                      <option key={a.id} value={a.name}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                      Assunto Relacionado (opcional)
+                    </label>
+                    {selectedTopic && selectedTopicMoment && (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] font-extrabold bg-primary/15 text-primary border-primary/30"
+                      >
+                        Momento atual: {selectedTopicMoment}
+                      </Badge>
+                    )}
+                  </div>
+                  <select
+                    value={selectedTopicId || ''}
+                    onChange={e => setSelectedTopicId(e.target.value || null)}
+                    className="w-full h-9 rounded-xl border border-border bg-background px-3 text-xs text-foreground"
+                  >
+                    <option value="">Estudo geral da área (sem assunto fixo)</option>
+                    {filteredTopics.map(t => (
+                      <option key={t.id} value={t.id}>
+                        {t.subject_name} ({topicMomentById.get(t.id) || 'R0'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* 6. Menu Recolhível de Configurações (fechado por padrão) */}
+              <div className="rounded-2xl border border-border/70 bg-muted/20 overflow-hidden">
+                <button
+                  type="button"
+                  aria-expanded={isSettingsOpen}
+                  onClick={() => setIsSettingsOpen(prev => !prev)}
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-muted/40 transition-colors"
+                >
+                  <span className="text-xs font-bold text-foreground flex items-center gap-2">
+                    <Settings2 className="h-3.5 w-3.5 text-primary shrink-0" />
+                    Configurações
+                  </span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-[11px] font-medium text-muted-foreground truncate">
+                      {mode === 'pomodoro'
+                        ? `${focusMinutes}/${breakMinutes}m • ${
+                            FOCUS_SOUND_PRESETS.find(p => p.id === soundPreset)?.shortLabel || 'Sino'
+                          }`
+                        : `${
+                            stopwatchChimeMinutes === 0
+                              ? 'Sem sinal'
+                              : `Sinal ${stopwatchChimeMinutes}m`
+                          } • ${
+                            maxContinuousMinutes === 0
+                              ? 'Sem limite'
+                              : `Máx ${maxContinuousMinutes / 60}h`
+                          }`}
+                    </span>
+                    {isSettingsOpen ? (
+                      <ChevronUp className="h-4 w-4 text-muted-foreground shrink-0" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
+                    )}
+                  </div>
+                </button>
+
+                {isSettingsOpen && (
+                  <div className="px-3.5 pb-3.5 pt-2.5 border-t border-border/60 space-y-3 animate-fade-in">
+                    {/* Durações / Presets ou Cronômetro Livre */}
+                    {mode === 'pomodoro' ? (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                            Duração dos blocos
+                          </span>
+                          {status !== 'idle' && (
+                            <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                              Finalize ou desista para editar
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            disabled={status !== 'idle' || phase !== 'focus'}
+                            onClick={() => applyCustomDurations('25', '5')}
+                            className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all disabled:opacity-50 ${
+                              focusMinutes === 25 && breakMinutes === 5
+                                ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/40'
+                                : 'bg-background text-muted-foreground border-border hover:text-foreground'
+                            }`}
+                          >
+                            25 min / 5 min (Clássico)
+                          </button>
+                          <button
+                            type="button"
+                            disabled={status !== 'idle' || phase !== 'focus'}
+                            onClick={() => applyCustomDurations('50', '10')}
+                            className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all disabled:opacity-50 ${
+                              focusMinutes === 50 && breakMinutes === 10
+                                ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/40'
+                                : 'bg-background text-muted-foreground border-border hover:text-foreground'
+                            }`}
+                          >
+                            50 min / 10 min (Bloco)
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-2 text-xs text-muted-foreground bg-background/70 p-2.5 rounded-xl border border-border/60">
+                          <span className="font-semibold shrink-0">Personalizado:</span>
+                          <input
+                            type="number"
+                            min={5}
+                            max={180}
+                            disabled={status !== 'idle' || phase !== 'focus'}
+                            value={customFocusInput}
+                            onChange={e => applyCustomDurations(e.target.value, customBreakInput)}
+                            onBlur={() => setCustomFocusInput(String(focusMinutes))}
+                            className="w-14 h-7 rounded-lg border border-border bg-background px-2 text-center font-mono font-bold text-foreground disabled:opacity-50"
+                            aria-label="Minutos de foco"
+                          />
+                          <span>min foco •</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={60}
+                            disabled={status !== 'idle' || phase !== 'focus'}
+                            value={customBreakInput}
+                            onChange={e => applyCustomDurations(customFocusInput, e.target.value)}
+                            onBlur={() => setCustomBreakInput(String(breakMinutes))}
+                            className="w-12 h-7 rounded-lg border border-border bg-background px-2 text-center font-mono font-bold text-foreground disabled:opacity-50"
+                            aria-label="Minutos de pausa"
+                          />
+                          <span>min pausa</span>
+                        </div>
+
+                        {/* Meta Diária de Ciclos */}
+                        <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-background/70 border border-border/60">
+                          <span className="text-xs font-bold text-foreground">
+                            Meta diária de ciclos
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setDailyCycleGoal(dailyCycleGoal - 1)}
+                              disabled={dailyCycleGoal <= 1}
+                              className="h-6 w-6 rounded-md border border-border bg-background flex items-center justify-center hover:text-foreground disabled:opacity-40"
+                              aria-label="Diminuir meta diária de ciclos"
+                            >
+                              <Minus className="h-3 w-3" />
+                            </button>
+                            <span className="w-5 text-center font-mono text-xs font-bold text-foreground tabular-nums">
+                              {dailyCycleGoal}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setDailyCycleGoal(dailyCycleGoal + 1)}
+                              disabled={dailyCycleGoal >= 12}
+                              className="h-6 w-6 rounded-md border border-border bg-background flex items-center justify-center hover:text-foreground disabled:opacity-40"
+                              aria-label="Aumentar meta diária de ciclos"
+                            >
+                              <Plus className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Fluxo Automático e Pausa Longa */}
+                        <div className="p-2.5 rounded-xl bg-background/70 border border-border/60 space-y-2">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                              <Repeat className="h-3.5 w-3.5 text-sky-500" />
+                              Auto-iniciar Pausa ao fim do foco
+                            </span>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={autoStartBreak}
+                              aria-label="Auto-iniciar Pausa"
+                              onClick={() => setAutoStartBreak(!autoStartBreak)}
+                              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                                autoStartBreak ? 'bg-emerald-600' : 'bg-muted-foreground/30'
+                              }`}
+                            >
+                              <span
+                                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                                  autoStartBreak ? 'translate-x-[18px]' : 'translate-x-1'
+                                }`}
+                              />
+                            </button>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                              <Play className="h-3.5 w-3.5 text-emerald-500" />
+                              Auto-iniciar Próximo Foco após pausa
+                            </span>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={autoStartFocus}
+                              aria-label="Auto-iniciar Próximo Foco"
+                              onClick={() => setAutoStartFocus(!autoStartFocus)}
+                              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                                autoStartFocus ? 'bg-emerald-600' : 'bg-muted-foreground/30'
+                              }`}
+                            >
+                              <span
+                                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                                  autoStartFocus ? 'translate-x-[18px]' : 'translate-x-1'
+                                }`}
+                              />
+                            </button>
+                          </div>
+
+                          {autoStartBreak && autoStartFocus && (
+                            <p className="text-[10.5px] text-emerald-700 dark:text-emerald-400 font-medium">
+                              Trava anti-esquecimento ativa: pausa ao fechar {Math.max(2, dailyCycleGoal)} ciclos seguidos sem clique.
+                            </p>
+                          )}
+
+                          <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-border/50">
+                            <div className="flex items-center gap-1.5">
+                              <Coffee className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                              <span className="text-xs font-bold text-foreground">
+                                Pausa Longa a cada 4 ciclos
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {longBreakEnabled && (
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="number"
+                                    min={5}
+                                    max={60}
+                                    value={customLongBreakInput}
+                                    onChange={e => {
+                                      setCustomLongBreakInput(e.target.value);
+                                      const v = parseInt(e.target.value, 10);
+                                      if (!isNaN(v) && v >= 5 && v <= 60) {
+                                        setLongBreakConfig(true, v);
+                                      }
+                                    }}
+                                    onBlur={() => setCustomLongBreakInput(String(longBreakMinutes))}
+                                    className="w-12 h-6 rounded-md border border-border bg-background px-1.5 text-center font-mono text-[11px] font-bold text-foreground"
+                                    aria-label="Minutos da pausa longa"
+                                  />
+                                  <span className="text-[10.5px] text-muted-foreground">min</span>
+                                </div>
+                              )}
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={longBreakEnabled}
+                                aria-label="Ativar Pausa Longa"
+                                onClick={() => setLongBreakConfig(!longBreakEnabled)}
+                                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                                  longBreakEnabled ? 'bg-emerald-600' : 'bg-muted-foreground/30'
+                                }`}
+                              >
+                                <span
+                                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                                    longBreakEnabled ? 'translate-x-[18px]' : 'translate-x-1'
+                                  }`}
+                                />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        <div className="p-2.5 rounded-xl bg-background/70 border border-border/60 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                              <Bell className="h-3.5 w-3.5 text-primary" />
+                              Aviso sonoro periódico (sem pausar)
+                            </span>
+                            <span className="text-[11px] font-semibold text-muted-foreground">
+                              {stopwatchChimeMinutes === 0
+                                ? 'Desativado'
+                                : `Toca a cada ${stopwatchChimeMinutes} min`}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-5 gap-1.5">
+                            {STOPWATCH_CHIME_OPTIONS.map(mins => (
+                              <button
+                                key={mins}
+                                type="button"
+                                onClick={() => setStopwatchChimeMinutes(mins)}
+                                className={`py-1.5 rounded-lg border text-xs font-bold transition-all ${
+                                  stopwatchChimeMinutes === mins
+                                    ? 'bg-primary/15 text-primary border-primary/40 shadow-sm'
+                                    : 'bg-background text-muted-foreground border-border hover:text-foreground'
+                                }`}
+                              >
+                                {mins === 0 ? 'Off' : `${mins}m`}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="p-2.5 rounded-xl bg-background/70 border border-border/60 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                              <Hourglass className="h-3.5 w-3.5 text-primary" />
+                              Auto-pausa contínua
+                            </span>
+                            <span className="text-[11px] font-semibold text-muted-foreground">
+                              {maxContinuousMinutes === 0
+                                ? 'Sem limite'
+                                : `Pausa após ${maxContinuousMinutes / 60}h seguidas`}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-4 gap-1.5">
+                            {STOPWATCH_MAX_CONTINUOUS_OPTIONS.map(mins => (
+                              <button
+                                key={mins}
+                                type="button"
+                                onClick={() => setMaxContinuousMinutes(mins)}
+                                className={`py-1.5 rounded-lg border text-xs font-bold transition-all ${
+                                  maxContinuousMinutes === mins
+                                    ? 'bg-primary/15 text-primary border-primary/40 shadow-sm'
+                                    : 'bg-background text-muted-foreground border-border hover:text-foreground'
+                                }`}
+                              >
+                                {mins === 0 ? 'Off' : `${mins / 60}h`}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Som & Alertas */}
+                    <div className="p-2.5 rounded-xl bg-background/70 border border-border/60 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-foreground flex items-center gap-1.5">
+                          <Volume2 className="h-3.5 w-3.5 text-primary" />
+                          Timbre & Volume
+                        </span>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {FOCUS_SOUND_PRESETS.map(p => (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => setSoundPreset(p.id)}
+                              className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold border transition-all ${
+                                soundPreset === p.id
+                                  ? 'bg-primary/15 text-primary border-primary/40'
+                                  : 'bg-background text-muted-foreground border-border hover:text-foreground'
+                              }`}
+                            >
+                              {p.shortLabel}
+                            </button>
+                          ))}
+                          <span className="text-muted-foreground/40 px-0.5">|</span>
+                          {FOCUS_SOUND_VOLUME_OPTIONS.map(vol => {
+                            const isSel = Math.abs(soundVolume - vol) < 0.12;
+                            return (
+                              <button
+                                key={vol}
+                                type="button"
+                                onClick={() => setSoundVolume(vol)}
+                                className={`px-1.5 py-0.5 rounded-md text-[10.5px] font-bold border transition-all ${
+                                  isSel
+                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+                                    : 'bg-background text-muted-foreground border-border hover:text-foreground'
+                                }`}
+                              >
+                                {Math.round(vol * 100)}%
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border/50">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={testSound}
+                          className="h-7 px-2.5 text-[11px] font-semibold gap-1.5"
+                        >
+                          <Bell className="h-3 w-3 text-primary" /> Testar som
+                        </Button>
+
+                        {notificationPermission === 'default' && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => void requestBrowserNotificationPermission()}
+                            className="h-7 px-2.5 text-[11px] font-semibold gap-1.5 border-blue-500/40 text-blue-600 dark:text-blue-400"
+                          >
+                            <BellRing className="h-3 w-3" /> Ativar aviso na tela
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Aba & Proteção */}
+                    <div className="p-2.5 rounded-xl bg-background/70 border border-border/60 space-y-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <p className="text-xs font-bold text-foreground">
+                            Mostrar tempo no título da aba
+                          </p>
+                          <p className="text-[10.5px] text-muted-foreground">
+                            Exibe o relógio e alerta na guia do navegador enquanto você estuda.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={showTimerInTabTitle}
+                          aria-label="Mostrar tempo no título da aba"
+                          onClick={() => setShowTimerInTabTitle(!showTimerInTabTitle)}
+                          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                            showTimerInTabTitle ? 'bg-emerald-600' : 'bg-muted-foreground/30'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                              showTimerInTabTitle ? 'translate-x-[18px]' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-3 pt-1.5 border-t border-border/50">
+                        <div>
+                          <p className="text-xs font-bold text-foreground">Pausar ao sair da aba</p>
+                          <p className="text-[10.5px] text-muted-foreground">
+                            Desligado por padrão para você estudar em PDFs e bancos de questões.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={pauseOnTabSwitch}
+                          aria-label="Pausar ao sair da aba"
+                          onClick={() => setPauseOnTabSwitch(!pauseOnTabSwitch)}
+                          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                            pauseOnTabSwitch ? 'bg-emerald-600' : 'bg-muted-foreground/30'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                              pauseOnTabSwitch ? 'translate-x-[18px]' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      {pauseOnClose && (
+                        <div className="flex items-center gap-1.5 pt-1.5 border-t border-border/50 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                          <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                          <span>Auto-pausa ativa ao fechar navegador ou hibernar PC</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 )}
               </div>
             </CardContent>
