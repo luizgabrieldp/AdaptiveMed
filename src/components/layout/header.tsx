@@ -9,6 +9,7 @@ import {
   SlidersHorizontal,
   User,
   LogOut,
+  Radar,
 } from 'lucide-react';
 import { useData } from '@/lib/store/data-context';
 import { NotificationManager } from '@/components/notifications/notification-manager';
@@ -41,6 +42,14 @@ export const Header: React.FC = () => {
               <Sparkles className="h-3 w-3" /> Demo
             </span>
           )}
+          <Link
+            href="/radar"
+            title="Radar de Aprovação"
+            aria-label="Radar de Aprovação"
+            className="h-7 w-7 sm:h-8 sm:w-8 rounded-lg border border-border bg-muted/40 hover:bg-primary/15 text-primary flex items-center justify-center transition-colors shrink-0"
+          >
+            <Radar className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+          </Link>
           <Link
             href="/foco"
             title="Foco & Floresta"

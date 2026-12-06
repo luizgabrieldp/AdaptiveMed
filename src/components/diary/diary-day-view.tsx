@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -13,6 +13,17 @@ import {
   getTodayDateString,
   addDaysToDate,
 } from '@/lib/spaced-repetition';
+import {
+  RADAR_CONFIG_EVENT,
+  RadarConfig,
+  TriageReviewScore,
+  estimateTopicMemoryStates,
+  getDefaultExamDate,
+  readRadarConfig,
+  saveRadarConfig,
+  scoreReviewForTriageMode,
+} from '@/lib/approval-radar';
+import { getBancaBySlug } from '@/lib/seo/bancas';
 import { ReviewCompletionModal } from '@/components/dashboard/review-completion-modal';
 import { RecordPlannedStudyModal } from './record-planned-study-modal';
 import { PlanTopicModal } from './plan-topic-modal';
@@ -49,15 +60,38 @@ interface DiaryDayViewProps {
 
 export const DiaryDayView: React.FC<DiaryDayViewProps> = ({ selectedDate, onDateChange }) => {
   const {
+    profile,
     topics,
     reviews,
     areas,
     prevalentTopics,
+    errorLogs,
     workloadConfig,
     updatePlannedTopicDate,
     rescheduleReview,
   } = useData();
   const { focusOnTopic } = useFocusTimer();
+
+  const [radarConfig, setRadarConfig] = useState<RadarConfig>(() => readRadarConfig(profile));
+
+  useEffect(() => {
+    const sync = () => setRadarConfig(readRadarConfig(profile));
+    sync();
+    window.addEventListener(RADAR_CONFIG_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(RADAR_CONFIG_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, [profile]);
+
+  const toggleTriageMode = () => {
+    setRadarConfig(prev => {
+      const next = { ...prev, triageModeEnabled: !prev.triageModeEnabled };
+      saveRadarConfig(next);
+      return next;
+    });
+  };
 
   const [completionModalOpen, setCompletionModalOpen] = useState(false);
   const [selectedReview, setSelectedReview] = useState<TopicReview | null>(null);
@@ -72,6 +106,36 @@ export const DiaryDayView: React.FC<DiaryDayViewProps> = ({ selectedDate, onDate
   const [isBacklogExpanded, setIsBacklogExpanded] = useState(false);
 
   const todayStr = useMemo(() => getTodayDateString(), []);
+  const triageBanca = useMemo(
+    () => getBancaBySlug(radarConfig.selectedBancaSlug),
+    [radarConfig.selectedBancaSlug]
+  );
+
+  const memoryStateMap = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof estimateTopicMemoryStates>[number]>();
+    if (!radarConfig.triageModeEnabled) return map;
+    const examDate =
+      radarConfig.examDateOverride || getDefaultExamDate(profile?.target_year, todayStr);
+    const list = estimateTopicMemoryStates({
+      topics,
+      reviews,
+      errorLogs,
+      examDate,
+      todayDate: todayStr,
+    });
+    for (const item of list) {
+      map.set(item.topicId, item);
+    }
+    return map;
+  }, [
+    radarConfig.triageModeEnabled,
+    radarConfig.examDateOverride,
+    profile?.target_year,
+    topics,
+    reviews,
+    errorLogs,
+    todayStr,
+  ]);
 
   const topicMap = useMemo(() => {
     const map = new Map<string, StudyTopic>();
@@ -79,16 +143,49 @@ export const DiaryDayView: React.FC<DiaryDayViewProps> = ({ selectedDate, onDate
     return map;
   }, [topics]);
 
-  // Revisões agendadas para este dia
+  // Revisões agendadas para este dia (ordenadas por ROI quando Modo Reta Final está ativo)
   const dayReviews = useMemo(() => {
-    return reviews
+    const mapped = reviews
       .filter(r => r.scheduled_date === selectedDate)
       .map(r => {
         const topic = topicMap.get(r.topic_id);
         const statusInfo = calculateReviewStatus(r.scheduled_date, r.completed_date, todayStr);
-        return { review: r, topic, statusInfo };
+        const triage: TriageReviewScore | null =
+          radarConfig.triageModeEnabled && !r.completed_date
+            ? scoreReviewForTriageMode({
+                topic,
+                review: r,
+                bancaSlug: radarConfig.selectedBancaSlug,
+                prevalentTopics,
+                errorLogs,
+                memoryState: topic ? memoryStateMap.get(topic.id) : undefined,
+                todayDate: todayStr,
+              })
+            : null;
+        return { review: r, topic, statusInfo, triage };
       });
-  }, [reviews, selectedDate, topicMap, todayStr]);
+
+    if (!radarConfig.triageModeEnabled) {
+      return mapped;
+    }
+
+    return mapped.slice().sort((a, b) => {
+      const aDone = Boolean(a.review.completed_date);
+      const bDone = Boolean(b.review.completed_date);
+      if (aDone !== bDone) return aDone ? 1 : -1;
+      return (b.triage?.priorityScore ?? 0) - (a.triage?.priorityScore ?? 0);
+    });
+  }, [
+    reviews,
+    selectedDate,
+    topicMap,
+    todayStr,
+    radarConfig.triageModeEnabled,
+    radarConfig.selectedBancaSlug,
+    prevalentTopics,
+    errorLogs,
+    memoryStateMap,
+  ]);
 
   // Estudos previamente programados para este dia (apenas com planned_date explícito)
   const dayPlannedTopics = useMemo(() => {
@@ -102,14 +199,43 @@ export const DiaryDayView: React.FC<DiaryDayViewProps> = ({ selectedDate, onDate
 
   // Revisões Atrasadas (agendadas para antes de hoje que ainda não foram concluídas)
   const overdueReviews = useMemo(() => {
-    return reviews
+    const mapped = reviews
       .filter(r => !r.completed_date && r.scheduled_date < todayStr && r.scheduled_date !== selectedDate)
       .map(r => {
         const topic = topicMap.get(r.topic_id);
         const statusInfo = calculateReviewStatus(r.scheduled_date, r.completed_date, todayStr);
-        return { review: r, topic, statusInfo };
+        const triage: TriageReviewScore | null = radarConfig.triageModeEnabled
+          ? scoreReviewForTriageMode({
+              topic,
+              review: r,
+              bancaSlug: radarConfig.selectedBancaSlug,
+              prevalentTopics,
+              errorLogs,
+              memoryState: topic ? memoryStateMap.get(topic.id) : undefined,
+              todayDate: todayStr,
+            })
+          : null;
+        return { review: r, topic, statusInfo, triage };
       });
-  }, [reviews, todayStr, selectedDate, topicMap]);
+
+    if (!radarConfig.triageModeEnabled) {
+      return mapped;
+    }
+
+    return mapped
+      .slice()
+      .sort((a, b) => (b.triage?.priorityScore ?? 0) - (a.triage?.priorityScore ?? 0));
+  }, [
+    reviews,
+    todayStr,
+    selectedDate,
+    topicMap,
+    radarConfig.triageModeEnabled,
+    radarConfig.selectedBancaSlug,
+    prevalentTopics,
+    errorLogs,
+    memoryStateMap,
+  ]);
 
   const maxOverdueQuota = workloadConfig?.maxDailyOverdue ?? 2;
   const priorityOverdueReviews = useMemo(() => {
@@ -195,6 +321,18 @@ export const DiaryDayView: React.FC<DiaryDayViewProps> = ({ selectedDate, onDate
           />
 
           <Button
+            type="button"
+            variant={radarConfig.triageModeEnabled ? 'destructive' : 'outline'}
+            size="sm"
+            onClick={toggleTriageMode}
+            className="h-8 text-xs font-bold gap-1.5"
+            title="Reordena revisões por Alta Prevalência da Banca × Urgência FSRS-6"
+          >
+            <ShieldAlert className="h-3.5 w-3.5" />
+            {radarConfig.triageModeEnabled ? 'Reta Final Ativa' : 'Modo Reta Final (ROI)'}
+          </Button>
+
+          <Button
             size="sm"
             onClick={() => setPlanModalOpen(true)}
             className="h-8 text-xs font-bold gap-1 shadow-sm"
@@ -203,6 +341,25 @@ export const DiaryDayView: React.FC<DiaryDayViewProps> = ({ selectedDate, onDate
           </Button>
         </div>
       </div>
+
+      {radarConfig.triageModeEnabled && (
+        <div className="p-3 rounded-xl border border-rose-500/35 bg-rose-500/10 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-800 dark:text-rose-200">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
+            <span>
+              <strong>Modo Reta Final ativo ({triageBanca?.shortName || 'ENARE'}):</strong>{' '}
+              fila e atrasos ordenados automaticamente por Alta Prevalência × Risco FSRS-6 × Erros Pendentes.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={toggleTriageMode}
+            className="text-[11px] font-bold underline hover:opacity-80"
+          >
+            Desativar
+          </button>
+        </div>
+      )}
 
       {/* Grid Principal: Atividades do Dia + Painel Lateral de Agendamento */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
@@ -411,7 +568,7 @@ export const DiaryDayView: React.FC<DiaryDayViewProps> = ({ selectedDate, onDate
                   Nenhuma revisão agendada para este dia.
                 </div>
               ) : (
-                dayReviews.map(({ review, topic, statusInfo }) => {
+                dayReviews.map(({ review, topic, statusInfo, triage }) => {
                   const style = topic ? getAreaStyle(topic.area, areas) : null;
                   const isDone = Boolean(review.completed_date);
 
@@ -431,7 +588,7 @@ export const DiaryDayView: React.FC<DiaryDayViewProps> = ({ selectedDate, onDate
                       }`}
                     >
                       <div className="space-y-1 min-w-0">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center flex-wrap gap-1.5">
                           {topic && style && (
                             <span
                               className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${style.bg} ${style.text} ${style.border}`}
@@ -453,6 +610,20 @@ export const DiaryDayView: React.FC<DiaryDayViewProps> = ({ selectedDate, onDate
                           >
                             {statusInfo.badgeText}
                           </Badge>
+                          {triage && (
+                            <span
+                              title={triage.reason}
+                              className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded border ${
+                                triage.tier === 'critico'
+                                  ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/35'
+                                  : triage.tier === 'alto'
+                                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35'
+                                  : 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/35'
+                              }`}
+                            >
+                              ROI +{triage.estimatedImpactPts.toFixed(1)} pts
+                            </span>
+                          )}
                         </div>
 
                         <p className="font-bold text-xs text-foreground truncate">
@@ -639,7 +810,7 @@ export const DiaryDayView: React.FC<DiaryDayViewProps> = ({ selectedDate, onDate
                       )}
                     </div>
 
-                    {priorityOverdueReviews.map(({ review, topic, statusInfo }) => {
+                    {priorityOverdueReviews.map(({ review, topic, statusInfo, triage }) => {
                       const style = topic ? getAreaStyle(topic.area, areas) : null;
 
                       return (
@@ -648,7 +819,7 @@ export const DiaryDayView: React.FC<DiaryDayViewProps> = ({ selectedDate, onDate
                           className="p-2.5 rounded-xl border border-rose-500/25 bg-rose-500/5 hover:bg-rose-500/10 transition-colors flex items-center justify-between gap-2"
                         >
                           <div className="min-w-0 space-y-0.5">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center flex-wrap gap-1.5">
                               {topic && style && (
                                 <span
                                   className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${style.bg} ${style.text} ${style.border}`}
@@ -662,6 +833,14 @@ export const DiaryDayView: React.FC<DiaryDayViewProps> = ({ selectedDate, onDate
                               <span className="text-[9px] font-bold text-rose-600 dark:text-rose-400">
                                 {statusInfo.daysDiff}d atraso
                               </span>
+                              {triage && (
+                                <span
+                                  title={triage.reason}
+                                  className="text-[9px] font-extrabold text-amber-700 dark:text-amber-300 bg-amber-500/15 border border-amber-500/35 px-1 rounded"
+                                >
+                                  ROI +{triage.estimatedImpactPts.toFixed(1)}
+                                </span>
+                              )}
                             </div>
                             <p className="text-xs font-semibold text-foreground truncate" title={topic?.subject_name}>
                               {topic?.subject_name || 'Assunto'}

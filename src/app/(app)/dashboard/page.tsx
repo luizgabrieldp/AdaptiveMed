@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { AppLayout } from '@/components/layout/app-layout';
 import { BentoGrid } from '@/components/dashboard/bento-grid';
+import { RadarSummaryCard } from '@/components/dashboard/radar-summary-card';
 import { WeeklySchedule } from '@/components/dashboard/weekly-schedule';
 import { AreaPerformanceChart } from '@/components/dashboard/area-chart';
 import { ActivityHeatmap } from '@/components/evolution/activity-heatmap';
@@ -16,6 +17,7 @@ import {
   ArrowRight,
   AlertTriangle,
   Trees,
+  Radar,
 } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -60,6 +62,17 @@ export default function DashboardPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Link href="/radar">
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-xs gap-1.5 font-semibold border-primary/35 text-primary hover:bg-primary/10"
+              >
+                <Radar className="h-3.5 w-3.5" />
+                <span>Radar</span>
+              </Button>
+            </Link>
+
             <Link href="/foco">
               <Button
                 variant="outline"
@@ -100,6 +113,9 @@ export default function DashboardPage() {
 
         {/* Bento Grid de Monitoramento */}
         <BentoGrid />
+
+        {/* Resumo Executivo do Radar de Aprovação */}
+        <RadarSummaryCard />
 
         {/* Agenda da Semana (Segunda a Domingo + Meta da Semana) */}
         <WeeklySchedule />

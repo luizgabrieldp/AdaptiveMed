@@ -18,6 +18,7 @@ import {
   ChevronRight,
   AlertTriangle,
   Trees,
+  Radar,
 } from 'lucide-react';
 import { useData } from '@/lib/store/data-context';
 import { useFocusTimer } from '@/components/focus/focus-timer-context';
@@ -73,6 +74,13 @@ export const Sidebar: React.FC = () => {
       href: '/dashboard',
       icon: LayoutDashboard,
       badge: stats.todayReviewsCount > 0 ? String(stats.todayReviewsCount) : undefined,
+      badgeVariant: 'hoje' as const,
+    },
+    {
+      label: 'Radar de Aprovação',
+      href: '/radar',
+      icon: Radar,
+      badge: 'GPS',
       badgeVariant: 'hoje' as const,
     },
     {

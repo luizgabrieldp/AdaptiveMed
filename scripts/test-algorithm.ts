@@ -41,7 +41,24 @@ import {
   STOPWATCH_MAX_CONTINUOUS_OPTIONS,
   DEFAULT_MAX_CONTINUOUS_MINUTES,
 } from '../src/lib/focus-timer';
-import type { StudySession, StudyTopic, TopicReview } from '../src/types/database';
+import type {
+  ErrorLog,
+  InstitutionExam,
+  MockExam,
+  PrevalentTopic,
+  StudySession,
+  StudyTopic,
+  TopicReview,
+} from '../src/types/database';
+import {
+  computeBancaApprovalProjection,
+  computeRoiLevers,
+  estimateTopicMemoryStates,
+  getReferenceCutoff,
+  normalizeCanonicalArea,
+  scoreReviewForTriageMode,
+  simulateWhatIfScore,
+} from '../src/lib/approval-radar';
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -1148,6 +1165,248 @@ test('evaluatePomodoroAutoTransition: switches independentes e trava anti-esquec
   assert.equal(atCap.nextStatus, 'idle');
   assert.equal(atCap.nextAutoFocusCycles, 0);
   assert.equal(atCap.hitSafetyCap, true);
+});
+
+test('approval-radar: normalizeCanonicalArea e getReferenceCutoff calibram bancas e especialidades', () => {
+  assert.equal(normalizeCanonicalArea('Cirurgia'), 'Cirurgia Geral');
+  assert.equal(normalizeCanonicalArea('GO'), 'Ginecologia e Obstetrícia');
+  assert.equal(normalizeCanonicalArea('Medicina Preventiva'), 'Medicina Preventiva');
+
+  const uspDerm = getReferenceCutoff('usp-sp', 'Dermatologia');
+  const susMfc = getReferenceCutoff('sus-sp', 'Medicina de Família e Comunidade');
+  const revalida = getReferenceCutoff('revalida', 'Clínica Médica');
+
+  assert.ok(uspDerm.cutoff > susMfc.cutoff);
+  assert.equal(revalida.cutoff, 68);
+});
+
+test('approval-radar: projeção multi-banca FSRS-6 no Dia D, fusão com simulados e confiança crescente', () => {
+  const mkTopic = (id: string, area: string, subject: string, pct: number, initDate: string): StudyTopic => ({
+    id,
+    user_id: 'u1',
+    area,
+    subject_name: subject,
+    initial_date: initDate,
+    initial_questions: 30,
+    initial_correct: Math.round((pct / 100) * 30),
+    initial_percentage: pct,
+    created_at: `${initDate}T10:00:00Z`,
+  });
+
+  const topics: StudyTopic[] = [
+    mkTopic('t1', 'Clínica Médica', 'Diabetes Mellitus e Hipertensão', 82, '2026-10-01'),
+    mkTopic('t2', 'Cirurgia', 'ATLS, Trauma Torácico e Abdominal', 76, '2026-10-10'),
+    mkTopic('t3', 'Pediatria', 'Reanimação Neonatal', 84, '2026-10-20'),
+    mkTopic('t4', 'Ginecologia e Obstetrícia', 'Pré-Eclâmpsia', 60, '2026-10-25'),
+    mkTopic('t5', 'Medicina Preventiva', 'Políticas Públicas do SUS', 88, '2026-11-01'),
+  ];
+
+  const reviews: TopicReview[] = [
+    {
+      id: 'r1',
+      topic_id: 't1',
+      user_id: 'u1',
+      review_number: 1,
+      scheduled_date: '2026-10-08',
+      completed_date: '2026-10-08',
+      questions_done: 20,
+      questions_correct: 17,
+      percentage: 85,
+      created_at: '2026-10-01T10:00:00Z',
+    },
+  ];
+
+  const errorLogs: ErrorLog[] = [
+    {
+      id: 'e1',
+      user_id: 'u1',
+      topic_id: 't4',
+      cause: 'Lacuna teórica',
+      concept_summary: 'Critérios de gravidade na pré-eclâmpsia',
+      is_reviewed: false,
+      created_at: '2026-10-26T10:00:00Z',
+    },
+  ];
+
+  const mockExams: MockExam[] = [
+    {
+      id: 'm1',
+      user_id: 'u1',
+      exam_name: 'Simulado ENARE 1',
+      exam_date: '2026-11-28',
+      total_questions: 100,
+      correct_answers: 79,
+      score_percentage: 79,
+      created_at: '2026-11-28T10:00:00Z',
+    },
+  ];
+
+  const instExams: InstitutionExam[] = [
+    {
+      id: 'i1',
+      user_id: 'u1',
+      institution_name: 'USP-SP 2025',
+      exam_year: 2025,
+      score_percentage: 72,
+      created_at: '2026-11-20T10:00:00Z',
+    },
+  ];
+
+  const mem = estimateTopicMemoryStates({
+    topics,
+    reviews,
+    errorLogs,
+    examDate: '2027-03-15',
+    todayDate: '2026-12-05',
+  });
+  assert.equal(mem.length, 5);
+
+  const projEnare = computeBancaApprovalProjection({
+    bancaSlug: 'enare',
+    specialty: 'Anestesiologia',
+    examDate: '2027-03-15',
+    topics,
+    reviews,
+    mockExams,
+    institutionExams: instExams,
+    prevalentTopics: [],
+    errorLogs,
+    memoryStates: mem,
+    todayDate: '2026-12-05',
+  });
+
+  assert.ok(projEnare.projectedAtExamWithFsrs >= projEnare.projectedToday);
+  assert.ok(projEnare.projectedAtExamNoReview <= projEnare.projectedToday);
+  assert.equal(projEnare.trajectoryPoints.length, 7);
+  assert.equal(projEnare.areaProjections.length, 5);
+  assert.ok(projEnare.studiedHighYieldCount >= 2);
+});
+
+test('approval-radar: GPS de ROI, Simulador E se? e Triage Reta Final priorizam alta prevalência e risco', () => {
+  const highRiskTopic: StudyTopic = {
+    id: 't-high',
+    user_id: 'u1',
+    area: 'Ginecologia e Obstetrícia',
+    subject_name: 'Pré-Eclâmpsia',
+    initial_date: '2026-10-01',
+    initial_questions: 20,
+    initial_correct: 10,
+    initial_percentage: 50,
+    created_at: '2026-10-01T10:00:00Z',
+  };
+  const lowRiskTopic: StudyTopic = {
+    id: 't-low',
+    user_id: 'u1',
+    area: 'Medicina Preventiva',
+    subject_name: 'Assunto Raro Dominado',
+    initial_date: '2026-11-25',
+    initial_questions: 20,
+    initial_correct: 19,
+    initial_percentage: 95,
+    created_at: '2026-11-25T10:00:00Z',
+  };
+
+  const prevalent: PrevalentTopic[] = [
+    {
+      id: 'p1',
+      area: 'Ginecologia e Obstetrícia',
+      subject_name: 'Pré-Eclâmpsia',
+      prevalence_level: 'ALTA',
+      rank_order: 1,
+      created_at: '2026-10-01T10:00:00Z',
+    },
+  ];
+  const errorLogs: ErrorLog[] = [
+    {
+      id: 'e1',
+      user_id: 'u1',
+      topic_id: 't-high',
+      cause: 'Lacuna teórica',
+      concept_summary: 'Sulfato de magnésio',
+      is_reviewed: false,
+      created_at: '2026-10-02T10:00:00Z',
+    },
+  ];
+
+  const mem = estimateTopicMemoryStates({
+    topics: [highRiskTopic, lowRiskTopic],
+    reviews: [],
+    errorLogs,
+    examDate: '2027-02-01',
+    todayDate: '2026-12-05',
+  });
+
+  const proj = computeBancaApprovalProjection({
+    bancaSlug: 'usp-sp',
+    specialty: 'Clínica Médica',
+    examDate: '2027-02-01',
+    topics: [highRiskTopic, lowRiskTopic],
+    reviews: [],
+    mockExams: [],
+    institutionExams: [],
+    prevalentTopics: prevalent,
+    errorLogs,
+    memoryStates: mem,
+    todayDate: '2026-12-05',
+  });
+
+  const levers = computeRoiLevers({
+    bancaSlug: 'usp-sp',
+    memoryStates: mem,
+    prevalentTopics: prevalent,
+    topTopicStatuses: proj.topTopicStatuses,
+    limit: 6,
+  });
+  assert.ok(levers.length >= 2);
+  const sim = simulateWhatIfScore(74, 80, levers.slice(0, 4));
+  assert.ok(sim.simulatedScore > 74);
+  assert.ok(sim.totalGainPoints > 0);
+  assert.ok(sim.totalHours > 0);
+
+  const highScore = scoreReviewForTriageMode({
+    topic: highRiskTopic,
+    review: {
+      id: 'r-h',
+      topic_id: 't-high',
+      user_id: 'u1',
+      review_number: 1,
+      scheduled_date: '2026-11-30',
+      completed_date: null,
+      questions_done: null,
+      questions_correct: null,
+      percentage: null,
+      created_at: '2026-10-01T10:00:00Z',
+    },
+    bancaSlug: 'usp-sp',
+    prevalentTopics: prevalent,
+    errorLogs,
+    memoryState: mem.find(m => m.topicId === 't-high'),
+    todayDate: '2026-12-05',
+  });
+
+  const lowScore = scoreReviewForTriageMode({
+    topic: lowRiskTopic,
+    review: {
+      id: 'r-l',
+      topic_id: 't-low',
+      user_id: 'u1',
+      review_number: 1,
+      scheduled_date: '2026-12-05',
+      completed_date: null,
+      questions_done: null,
+      questions_correct: null,
+      percentage: null,
+      created_at: '2026-11-25T10:00:00Z',
+    },
+    bancaSlug: 'usp-sp',
+    prevalentTopics: prevalent,
+    errorLogs,
+    memoryState: mem.find(m => m.topicId === 't-low'),
+    todayDate: '2026-12-05',
+  });
+
+  assert.ok(highScore.priorityScore > lowScore.priorityScore);
+  assert.equal(highScore.tier, 'critico');
 });
 
 console.log(`\nTodos os ${passed} testes passaram com 100% de sucesso!`);

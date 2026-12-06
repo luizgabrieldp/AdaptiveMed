@@ -26,6 +26,7 @@ export async function middleware(request: NextRequest) {
     matchesRoutePrefix(path, '/revisoes') ||
     matchesRoutePrefix(path, '/erros') ||
     matchesRoutePrefix(path, '/foco') ||
+    matchesRoutePrefix(path, '/radar') ||
     matchesRoutePrefix(path, '/evolucao') ||
     matchesRoutePrefix(path, '/simulados') ||
     matchesRoutePrefix(path, '/prevalencia') ||
