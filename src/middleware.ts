@@ -1,6 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 
+const SUPABASE_FETCH_TIMEOUT_MS = 5500;
+const GATE_CACHE_COOKIE = 'adaptivemed_gate_ok';
+const GATE_CACHE_TTL_MS = 180_000; // 3 minutos
+
 function redirectWithCookies(url: URL, baseResponse: NextResponse): NextResponse {
   const redirectRes = NextResponse.redirect(url);
   baseResponse.cookies.getAll().forEach(cookie => {
@@ -11,6 +15,59 @@ function redirectWithCookies(url: URL, baseResponse: NextResponse): NextResponse
 
 function matchesRoutePrefix(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`);
+}
+
+function hasSupabaseSessionCookie(request: NextRequest): boolean {
+  return request.cookies
+    .getAll()
+    .some(cookie => cookie.name.startsWith('sb-') && cookie.value.length > 0);
+}
+
+function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const timeoutSignal = AbortSignal.timeout(SUPABASE_FETCH_TIMEOUT_MS);
+  const signal = init?.signal
+    ? AbortSignal.any([init.signal, timeoutSignal])
+    : timeoutSignal;
+  return fetch(input, { ...init, signal });
+}
+
+function getGateSecret(): string | null {
+  return process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.STRIPE_SECRET_KEY || null;
+}
+
+async function signGateToken(userId: string, expiresAt: number, secret: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const payload = `${userId}.${expiresAt}`;
+  const signatureBuffer = await crypto.subtle.sign('HMAC', key, encoder.encode(payload));
+  const signatureHex = Array.from(new Uint8Array(signatureBuffer))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('');
+  return `${payload}.${signatureHex}`;
+}
+
+async function verifyGateToken(token: string | undefined, userId: string): Promise<boolean> {
+  if (!token) return false;
+  const secret = getGateSecret();
+  if (!secret) return false;
+
+  const parts = token.split('.');
+  if (parts.length !== 3) return false;
+
+  const [tokenUserId, expiresAtStr, signature] = parts;
+  if (tokenUserId !== userId) return false;
+
+  const expiresAt = Number(expiresAtStr);
+  if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) return false;
+
+  const expected = await signGateToken(tokenUserId, expiresAt, secret);
+  return token === expected;
 }
 
 export async function middleware(request: NextRequest) {
@@ -39,6 +96,23 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // Sem cookie de sessão do Supabase, evita ida desnecessária ao Auth/DB
+  if (!hasSupabaseSessionCookie(request)) {
+    if (isRestrictedAppPage) {
+      const loginUrl = request.nextUrl.clone();
+      loginUrl.pathname = '/login';
+      loginUrl.searchParams.set('redirectedFrom', path);
+      return NextResponse.redirect(loginUrl);
+    }
+    if (isPaymentPage && !isPaymentSuccessPage) {
+      const loginUrl = request.nextUrl.clone();
+      loginUrl.pathname = '/login';
+      loginUrl.searchParams.set('redirectedFrom', '/pagamento');
+      return NextResponse.redirect(loginUrl);
+    }
+    return NextResponse.next();
+  }
+
   let response = NextResponse.next({
     request: {
       headers: request.headers,
@@ -61,6 +135,9 @@ export async function middleware(request: NextRequest) {
   }
 
   const supabase = createServerClient(supabaseUrl, supabaseKey, {
+    global: {
+      fetch: fetchWithTimeout,
+    },
     cookies: {
       getAll() {
         return request.cookies.getAll();
@@ -100,11 +177,31 @@ export async function middleware(request: NextRequest) {
 
     // 3. Se usuário autenticado tentar acessar páginas do app ou de pagamento
     if (user) {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('is_subscribed, subscription_status, onboarding_completed')
-        .eq('id', user.id)
-        .single();
+      const cachedGateValid = await verifyGateToken(
+        request.cookies.get(GATE_CACHE_COOKIE)?.value,
+        user.id
+      );
+
+      let profile: {
+        is_subscribed: boolean | null;
+        subscription_status: string | null;
+        onboarding_completed: boolean | null;
+      } | null = null;
+
+      if (cachedGateValid) {
+        profile = {
+          is_subscribed: true,
+          subscription_status: 'active',
+          onboarding_completed: true,
+        };
+      } else {
+        const { data } = await supabase
+          .from('profiles')
+          .select('is_subscribed, subscription_status, onboarding_completed')
+          .eq('id', user.id)
+          .single();
+        profile = data;
+      }
 
       const hasActiveSubscription = Boolean(
         profile?.is_subscribed ||
@@ -112,6 +209,21 @@ export async function middleware(request: NextRequest) {
           profile?.subscription_status === 'trial' ||
           profile?.subscription_status === 'trialing'
       );
+
+      // Grava cache curto (3 min) somente quando assinatura + onboarding estão completos
+      if (!cachedGateValid && hasActiveSubscription && profile?.onboarding_completed) {
+        const secret = getGateSecret();
+        if (secret) {
+          const token = await signGateToken(user.id, Date.now() + GATE_CACHE_TTL_MS, secret);
+          response.cookies.set(GATE_CACHE_COOKIE, token, {
+            httpOnly: true,
+            sameSite: 'lax',
+            secure: process.env.NODE_ENV === 'production',
+            path: '/',
+            maxAge: Math.floor(GATE_CACHE_TTL_MS / 1000),
+          });
+        }
+      }
 
       const isContaResetAccess =
         matchesRoutePrefix(path, '/conta') &&
